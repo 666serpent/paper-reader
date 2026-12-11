@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.4.3 (9) — 2026-12-12
+
+- Two rightward swipes from the left half within 0.8 seconds now go to the previous paragraph. One swipe still replays the current paragraph. Pausing resets the double-swipe window.
+- Added a Previous paragraph accessibility action.
+
 ## 0.4.2 (8) — 2026-12-12
 
 - Limited paragraph replay to rightward swipes starting in the left half of the reading area.

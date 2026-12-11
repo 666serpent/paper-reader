@@ -13,6 +13,7 @@ struct ReaderView: View {
     @ViewState private var speedOptions = false
     @ViewState private var imageData: Data?
     @ViewState private var focusedLine: FocusedReadingLine?
+    @ViewState private var lastReplaySwipeTime: TimeInterval?
     private struct FocusedReadingLine: Equatable {
         let blockID: UUID
         let line: ReadingTextLine
@@ -147,12 +148,19 @@ struct ReaderView: View {
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
             guard player.playing, value.startLocation.x < width * 0.5,
                   value.translation.width > 45, abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
-            player.replayParagraph()
+            let now = ProcessInfo.processInfo.systemUptime
+            let previous = lastReplaySwipeTime.map { now - $0 <= 0.8 } ?? false
+            lastReplaySwipeTime = previous ? nil : now
+            player.replayParagraph(previous: previous)
         })
         .accessibilityAction(named: Text("Replay paragraph")) { player.replayParagraph() }
+        .accessibilityAction(named: Text("Previous paragraph")) { player.replayParagraph(previous: true) }
         .accessibilityAction(named: Text("Pause or resume narration")) { player.toggle() }
         .onChange(of: focusedLine) { _, _ in centerSpokenLine(proxy) }
-        .onChange(of: player.playing) { _, active in if active { centerSpokenLine(proxy) } }
+        .onChange(of: player.playing) { _, active in
+            if active { centerSpokenLine(proxy) }
+            else { lastReplaySwipeTime = nil }
+        }
         .onChange(of: height) { _, _ in centerSpokenLine(proxy) }
         .onChange(of: player.activeBlockID) { _, id in
             if !player.playing, let id {

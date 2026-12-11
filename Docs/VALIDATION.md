@@ -1,4 +1,8 @@
-# Validation — 0.4.2 (8)
+# Validation — 0.4.3 (9)
+
+Double-swipe update: two qualifying left-half swipes within 0.8 seconds request the previous paragraph; one swipe replays the current paragraph. The signed iPhone build, version 0.4.3 (9), built successfully, passed signature verification, and was installed and launched through Xcode. Physical gesture review is pending.
+
+## Focus controls — 0.4.2 (8)
 
 The 0.4.2 gesture update limits paragraph replay to swipes beginning in the left half of the viewport, disables user scrolling during playback, and keeps narration following active while the scroll view is locked. The signed Debug arm64 build, version 0.4.2 (8), built successfully and was installed and launched on the connected iPhone through Xcode. Code-signature verification passed. Physical gesture review is pending.
 
