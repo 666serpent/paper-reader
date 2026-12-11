@@ -1,4 +1,17 @@
-# Validation — 0.4.0 (6)
+# Validation — 0.4.1 (7)
+
+Checked on 2026-12-12 with Xcode 27.2 and a physical iPhone 14 Pro running iOS 26.3.1. No simulator runtime was downloaded.
+
+- **Original failure reproduced:** the debugger stopped in Kokoro's backend prediction with `EXC_RESOURCE (RESOURCE_TYPE_MEMORY: high watermark memory limit exceeded)`, limit 3072 MB. The saved book used Nicole at 2.5×. The pending prediction contained 268 text characters.
+- **Fixed case:** iOS loaded with a 96-token prediction budget. The same 268-character passage rendered 24.525 seconds of source audio successfully. The physical-device harness ran the actual reader and audio player for 15 seconds of playback, advancing from segment 58 to 63 without termination. It logged `PAPER_SMOKE_PASS`.
+- **Memory:** the 500 ms process-footprint samples peaked at 1590 MiB during that run; a render-start sample recorded 1593 MiB. These are sampled observations, not a guarantee of absolute peak memory or every book/voice combination.
+- **Library isolation:** the harness used a copy of the saved book and assets. Test progress and listening time were not written to the user's original library. The normal audio cache was shared.
+- **Swift package suite:** 23 cases, 21 passed, 2 audio-unit cases skipped by the restricted CLI host, no failures. The new checks cover the phone token budget and preservation of a long phoneme passage.
+- **Device build:** Debug arm64 build, version 0.4.1 (7), and PlaybackSmoke installation/launch succeeded on the connected iPhone. The ordinary StillReader scheme was then installed and launched successfully with the original library and no automatic test playback. The local signed IPA passed code-signature verification and remains outside the public source repository.
+
+This verifies the reported startup failure and a short continuation through the affected passage. Extended listening, every voice and the broader visual/gesture review remain pending. A model shape-inference diagnostic and an idle-worker priority warning were still logged; neither prevented the successful playback check.
+
+## Previous baseline — 0.4.0 (6)
 
 Checked locally on 2026-12-11 with Xcode 27.2 and macOS 27.2.1. The iPhone target is arm64, minimum iOS 18. No simulator runtime was downloaded and this update was not installed on a phone.
 

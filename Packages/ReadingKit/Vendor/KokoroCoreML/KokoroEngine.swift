@@ -1,5 +1,6 @@
 // Modified for Paper: bundled models, CPU-only inference, British phonemizer,
-// dedicated synthesis thread, and word timing. Upstream license retained.
+// dedicated synthesis thread, word timing, and bounded mobile inference.
+// Upstream license retained.
 @preconcurrency import AVFoundation
 import Accelerate
 import CoreML
@@ -46,8 +47,15 @@ public final class KokoroEngine: @unchecked Sendable {
     /// Valid speed range for synthesis.
     static let speedRange: ClosedRange<Float> = 0.5...2.0
 
-    /// Maximum token count the model accepts.
+    /// The dynamic decoder's activation memory grows with utterance duration.
+    /// A 268-character Nicole sentence exceeded the iPhone's 3 GB process limit.
+    /// Keep mobile predictions small; concatenate their audio on one timeline.
+    static let phoneMaxTokens = 96
+    #if os(iOS)
+    static let maxTokens = phoneMaxTokens
+    #else
     static let maxTokens = 512
+    #endif
 
     /// Number of random phase channels for the iSTFTNet vocoder.
     private static let numPhases = 9
@@ -193,6 +201,7 @@ public final class KokoroEngine: @unchecked Sendable {
             engine.loadAndWarmUp(frontendURL: fePath, backendURL: bePath)
         }
         thread.stackSize = 8 * 1024 * 1024
+        thread.qualityOfService = .userInitiated
         thread.start()
     }
 
@@ -556,6 +565,7 @@ public final class KokoroEngine: @unchecked Sendable {
             beSem.signal()
         }
         beThread.stackSize = 8 * 1024 * 1024
+        beThread.qualityOfService = .userInitiated
         beThread.start()
 
         // Load frontend on this thread

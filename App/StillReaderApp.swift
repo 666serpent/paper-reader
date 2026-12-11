@@ -13,7 +13,13 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 .environmentObject(store).environmentObject(player)
                 .preferredColorScheme(store.colorScheme)
                 .tint(Color.primary)
-                .task { player.connect(store); try? await player.worker.prepare() }
+                .task {
+                    player.connect(store)
+                    try? await player.worker.prepare()
+                    #if DEBUG
+                    await PlaybackSmoke.run(store: store, player: player)
+                    #endif
+                }
                 .onOpenURL { url in Task { await store.importFile(url) } }
                 .onChange(of: scenePhase) { _, phase in if phase != .active { player.flushListening(); store.flush() } }
                 #if os(macOS)

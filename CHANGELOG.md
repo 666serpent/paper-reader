@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.4.1 (7) — 2026-12-12
+
+- Fixed a playback crash caused by long Kokoro predictions exceeding the iPhone's memory limit. iOS now renders at most 96 tokens per prediction and joins the resulting audio and word timings.
+- Matched model-loading thread priority to the synthesis worker.
+- Added a debug-only physical-device playback check that uses a copy of the last-opened book, plus tests for the mobile chunk budget and text preservation.
+- Reproduced the original failure and verified the fix on iPhone 14 Pro with Nicole at 2.5×; the failing passage rendered successfully and playback continued without termination.
+
 ## 0.4.0 (6) — 2026-12-11
 
 - Renamed the app Paper, with an original neutral folded-page icon. Existing library and signing identity are preserved.

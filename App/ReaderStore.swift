@@ -82,7 +82,10 @@ actor LibraryWriter {
     init() {
         importedFonts = ReaderFonts.shared.load()
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let location = ProcessInfo.processInfo.environment["STILL_DATA_DIRECTORY"].map { URL(fileURLWithPath: $0) } ?? support.appendingPathComponent("StillReader/Library")
+        var location = ProcessInfo.processInfo.environment["STILL_DATA_DIRECTORY"].map { URL(fileURLWithPath: $0) } ?? support.appendingPathComponent("StillReader/Library")
+        #if DEBUG
+        if PlaybackSmoke.enabled { location = support.appendingPathComponent("StillReader/PlaybackSmoke") }
+        #endif
         repository = try! LibraryRepository(directory: location)
         var loaded = true
         do { books = try repository.load() } catch { loaded = false; self.error = "Your library couldn’t be loaded: \(error.localizedDescription)" }
@@ -99,6 +102,9 @@ actor LibraryWriter {
     func addListeningTime(_ seconds: Double) {
         guard seconds.isFinite, seconds > 0 else { return }
         listeningSeconds += seconds
+        #if DEBUG
+        if PlaybackSmoke.enabled { return }
+        #endif
         UserDefaults.standard.set(listeningSeconds, forKey: "totalListeningSeconds")
     }
     func importFont(_ url: URL) {

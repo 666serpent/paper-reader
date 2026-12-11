@@ -44,7 +44,13 @@ actor SpeechWorker {
             engine = try KokoroEngine(modelDirectory: directory, forceCPU: true, british: accent)
             british = accent
         }
+        #if DEBUG
+        if PlaybackSmoke.enabled { print("PAPER_RENDER_START: voice=\(voice), characters=\(text.count), memoryMiB=\(PlaybackSmoke.memoryMiB())") }
+        #endif
         let result = try engine!.synthesize(text: text, voice: voice, speed: 1)
+        #if DEBUG
+        if PlaybackSmoke.enabled { print("PAPER_RENDER_END: seconds=\(result.duration), memoryMiB=\(PlaybackSmoke.memoryMiB())") }
+        #endif
         try Task.checkCancellation()
         guard !result.samples.isEmpty, result.samples.allSatisfy(\.isFinite), result.samples.contains(where: { abs($0) > 0.00001 }) else {
             throw NSError(domain: "Still", code: 1, userInfo: [NSLocalizedDescriptionKey: "The voice produced no usable audio. Try another voice."])
