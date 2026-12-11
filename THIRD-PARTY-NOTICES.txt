@@ -1,0 +1,30 @@
+Paper includes code and models from the following projects.
+
+Kokoro-82M model by hexgrad
+https://huggingface.co/hexgrad/Kokoro-82M
+Apache License 2.0. Full license: Packages/ReadingKit/Vendor/KokoroWeights-LICENSE.
+
+Core ML conversion and Swift Kokoro engine by Jud
+https://github.com/Jud/kokoro-coreml
+Source commit: 3853a83381d2fc62fa01b33fc86ce1c79f284082
+Model release: models-2026-03-23, kokoro-models.tar.gz
+https://github.com/Jud/kokoro-coreml/releases/tag/models-2026-03-23
+Apache License 2.0. Full license: Packages/ReadingKit/Vendor/Kokoro-LICENSE.
+Local modifications: removed runtime model downloader; added British phonemizer
+selection; made CPU-only execution the default. Only 28 English voice packs shipped.
+
+English phonemizer derived from MisakiSwift by mlalma
+Apache License 2.0. Original source notices retained in Packages/ReadingKit/Vendor/KokoroCoreML/G2P.
+
+BART grapheme-to-phoneme fallback by Jud
+https://github.com/Jud/swift-bart-g2p
+Apache License 2.0. Full license: Packages/ReadingKit/Vendor/BARTG2P-LICENSE.
+Source commit: 1ed781e05fba7b4042212aecb6124a3aab83ce45
+
+ZIPFoundation by Thomas Zoesch
+https://github.com/weichsel/ZIPFoundation
+Version 0.9.20, commit 22787ffb59de99e5dc1fbfe80b19c97a904ad48d.
+MIT License. Full license: Packages/ReadingKit/Vendor/ZIPFoundation-LICENSE.
+
+Paper is an independent personal app and is not affiliated with Sandbook,
+Apple Books, or any book-download website. Sandbook's implementation was not used.

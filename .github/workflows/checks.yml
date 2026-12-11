@@ -1,0 +1,17 @@
+name: Reader checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Unit tests (models not required)
+        run: swift test
+      - name: Verify native audio graph
+        run: xcodebuild -workspace StillReader.xcworkspace -scheme ReaderAudioTests -destination 'platform=macOS' -derivedDataPath .build/native-tests test

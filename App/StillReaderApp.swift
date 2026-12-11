@@ -1,0 +1,55 @@
+import SwiftUI
+
+// Explicitly use the property-wrapper form across SwiftUI SDK versions.
+typealias ViewState<Value> = SwiftUI.State<Value>
+
+@main struct StillReaderApp: App {
+    @StateObject private var store = ReaderStore()
+    @StateObject private var player = SpeechPlayer()
+    @Environment(\.scenePhase) private var scenePhase
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(store).environmentObject(player)
+                .preferredColorScheme(store.colorScheme)
+                .tint(Color.primary)
+                .task { player.connect(store); try? await player.worker.prepare() }
+                .onOpenURL { url in Task { await store.importFile(url) } }
+                .onChange(of: scenePhase) { _, phase in if phase != .active { player.flushListening(); store.flush() } }
+                #if os(macOS)
+                .frame(minWidth: 430, minHeight: 760)
+                #endif
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder func readerChrome(visible: Bool) -> some View {
+        #if os(iOS)
+        self.toolbar(visible ? .visible : .hidden, for: .navigationBar)
+            .statusBarHidden(true)
+            .persistentSystemOverlays(.hidden)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder func readingGlass() -> some View {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28))
+        } else {
+            self.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28))
+        }
+    }
+}
+
+
+extension View {
+    @ViewBuilder func readerCover<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
+        #if os(iOS)
+        self.fullScreenCover(isPresented: isPresented, content: content)
+        #else
+        self.sheet(isPresented: isPresented, content: content)
+        #endif
+    }
+}

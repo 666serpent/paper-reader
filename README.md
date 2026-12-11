@@ -1,0 +1,87 @@
+# Paper
+
+A personal, native iPhone reader that reads your books aloud, entirely on the device. SwiftUI navigation, system tabs and Liquid Glass on iOS 26, with a quiet fullscreen reading surface. No bookstore tab, account or speech subscription.
+
+**Current version: 0.4.0 (6).** Paper was previously called Still. The display name changed; the existing installation's bundle identifier and storage locations are preserved so an update keeps its library.
+
+<p><img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="Paper: a folded sheet with a highlighted line on charcoal"></p>
+
+## Reading and listening
+
+- 28 bundled American and British English Kokoro-82M voices, including Bella, Heart, Nicole and Michael. Bella is the default.
+- CPU-only Core ML synthesis with cached, scheduled audio buffers, lock-screen controls, sleep timer, bookmarks and per-book voice, speed and position.
+- Playback from 0.5× to 5.0× in 0.1 steps. Word highlighting follows model timing; it is an estimate, rather than a separate forced-alignment pass.
+- Tap to pause/resume. Swipe right during playback to replay the current paragraph. The replay gesture does nothing while paused.
+- Continuous scroll follows the spoken line at an adjustable vertical position. Playback hides the app controls, pace, time and progress; entering the reader hides the system status bar.
+- Font sizes from 10–42 pt, built-in fonts or imported TTF/OTF/TTC files, justification, alignment, margins, line/paragraph/letter spacing, indent and hyphenation, with a live preview.
+- System, light, sepia, dark, black and custom reading themes, a neutral interface accent and an independent highlight color.
+- Offline, procedural Fireplace, Rain, Storm, Winter Wind and Coast ambience. No sample downloads; one short loop is held in memory. Ambience keeps its own speed when narration changes.
+- Listening hours and finished-book count in Settings. Time counts audible playback, including replays, excluding preparation and pauses.
+
+Pace is calibrated from at least 40 rendered words, or the end of a shorter book, then saved per book and voice. `WPM = 60 × sample words ÷ source audio seconds × playback speed`. After calibration it stays stable until you change speed or voice. Remaining time uses all remaining words through the end of the book, divided by that saved pace. Until calibration completes, the UI says **Measuring pace**. Estimates do not render the entire book ahead of time.
+
+## Import and online sources
+
+EPUB (with inline illustrations and covers), text PDF, TXT, Markdown, HTML, RTF and DOCX. Import from Files, Open In, or write/paste text. Long-press a library book to edit its displayed title and author without changing its text or original file.
+
+**Import → Online library** offers editable sources:
+
+- **OPDS 1 / 2 catalogs:** native lists, covers, feed navigation, advertised search, pagination and direct EPUB/PDF/text acquisition links.
+- **Websites:** an embedded WebKit browser with normal site search and supported file downloads. Anna’s Archive is configured with `.pk` as the primary address and editable `.gl` / `.gd` backup mirrors. Failed host connections try configured mirrors in order. A website may still require its normal browser/download flow; Paper does not scrape its catalog or bypass login, waiting pages or CAPTCHA.
+
+Only opening online sources needs a connection. Imported books, all voices and ambience work offline. No book text is sent to a speech service. Sources can be changed or removed as addresses move.
+
+## Build
+
+Requires macOS, full Xcode with the iOS SDK, Swift 6.2+, and an iPhone running iOS 18+. Liquid Glass requires iOS 26+. The Mac executable is a development harness; the product is the iPhone app.
+
+```sh
+# Once per checkout: fetch the pinned model release and verify all 38 files.
+python3 Tools/setup-models.py
+# Or reuse a downloaded archive:
+python3 Tools/setup-models.py --archive /path/to/kokoro-models.tar.gz
+
+cp LocalSigning.xcconfig.example LocalSigning.xcconfig
+# Edit this ignored file with your Personal Team ID and a unique bundle ID.
+open StillReader.xcworkspace
+```
+
+In Xcode, choose the **StillReader** scheme and your iPhone. Sign in through Xcode's Apple Accounts settings, enable Developer Mode on the phone if asked, then Run. A free Personal Team profile normally needs refreshing weekly: Run the same project with the same bundle identifier and account, keeping the installed app and its library.
+
+The technical project/scheme names remain StillReader for continuity. Personal signing settings, build output, user books and the large model files are excluded from Git. The model setup is a developer step; the installed app bundles everything for offline speech.
+
+To regenerate the included project after editing `project.yml`, install [XcodeGen](https://github.com/yonaskolb/XcodeGen) and run `xcodegen generate`. The post-generation script repairs the explicit local-package links.
+
+## Checks
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+swift run ReaderChecks .
+# Real model test; writes Bella-sample.wav (ignored by Git).
+swift run ReaderSmoke .
+# Unsigned device build, without installing anything:
+./Tools/build-iphone.sh
+```
+
+Run the **ReaderAudioTests** scheme on **My Mac** with Product → Test for native offline audio-unit checks. A restricted command-line host can skip those two cases when Apple's audio units are unavailable. No iPhone simulator is required. Tests cover import/persistence, Unicode text ranges, actual line layout, playback joins at 0.5×/1×/1.3×/5×, independent ambience pitch, pace formulas, catalog parsing and settings round-trips.
+
+See [validation notes](Docs/VALIDATION.md) and [release notes](CHANGELOG.md). Device review of 0.4.0 is pending; desktop builds cannot prove the feel of scrolling or long lock-screen sessions on an iPhone.
+
+## Screenshot
+
+<details><summary>Library on iPhone — 0.3.0, before the Paper rename</summary>
+
+<img src="Docs/screenshots/library-v0.3.0.png" width="280" alt="Earlier iPhone library screenshot showing the bundled welcome book">
+
+This is a real, older device capture. It also shows the former overlapping mini-player, corrected in 0.3.1. Updated 0.4.0 device screenshots will replace it after the next phone review.
+</details>
+
+## Limits
+
+English speech only. Text PDFs are reflowed; scanned PDFs require OCR that is not included. No DRM removal or share-sheet extension. EPUB spine documents form chapters; advanced intra-document navigation anchors are not implemented. Catalog authentication and complex indirect acquisitions can use the website fallback. Long books, custom font rendering, online source behavior, gesture feel and extended background playback need continued device testing.
+
+## Source and licenses
+
+Original Paper code and vector-drawn icon are [MIT licensed](LICENSE). Vendored dependencies retain their own licenses. Kokoro weights/voices, the Core ML conversion, Misaki-derived phonemizer and BART fallback use Apache 2.0; ZIPFoundation uses MIT. Versions, local modifications and full license locations are recorded in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). User-imported books and fonts are not part of this source distribution.
+
+The pinned model release is [Jud/kokoro-coreml, models-2026-03-23](https://github.com/Jud/kokoro-coreml/releases/tag/models-2026-03-23); checksums are in `MODEL-SHA256.txt`. Paper is independent of Sandbook, Apple Books and book-download websites.

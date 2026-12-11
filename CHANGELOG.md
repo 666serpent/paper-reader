@@ -1,0 +1,40 @@
+# Release notes
+
+## 0.4.0 (6) — 2026-12-11
+
+- Renamed the app Paper, with an original neutral folded-page icon. Existing library and signing identity are preserved.
+- Added imported fonts, smaller text, justification, typography controls and a live layout preview.
+- Replaced per-line scroll animations with continuous following and adjustable focus height.
+- Saved a calibrated book/voice pace for stable WPM and whole-book time estimates. Removed buffer-ready seconds from the reader.
+- Simplified gestures to tap pause/resume and swipe right to replay a paragraph while listening.
+- Hid system time and battery whenever the reader opens. App controls disappear during playback.
+- Added editable website sources/mirrors and native OPDS catalogs under Import → Online library.
+- Added five procedural offline soundscapes with independent volume and playback speed.
+- Added library title/author editing, custom reading themes, neutral accents and listening hours in Settings.
+- Prepared public source, isolated local signing, pinned model setup, tests and documentation.
+
+## 0.3.1 (5) — 2026-12-11
+
+- Removed the playback auto-hide delay; hide controls, estimates and navigation as playback begins.
+- Disabled paragraph replay actions while paused.
+- Used the native tab accessory for the mini-player to prevent overlap with tabs.
+- Removed finished books from Continue reading and the mini-player; added Read again.
+- Built without installing on the phone.
+
+## 0.3.0 (4) — 2026-12-11
+
+- Added measured pace estimates, line tracking, tap-zone preferences and paragraph replay.
+- Installed on the personal iPhone for review.
+
+## 0.2.0 — 2026-12-11
+
+- Scheduled multiple speech buffers ahead to reduce sentence gaps.
+- Added 0.1-step speed control up to 5× and timed word highlighting.
+- Added immersive playback controls and reading-position persistence.
+
+## 0.1.0 — 2026-12-10
+
+- Initial offline native reader, bundled English Kokoro voices, library, import and optional website browser.
+- Fixed initial audio format / voice preview failures during the first device review.
+
+Entries before the initial public commit document local development; they are not historical Git releases.

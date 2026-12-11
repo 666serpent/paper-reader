@@ -1,0 +1,48 @@
+import XCTest
+import ReaderCore
+
+final class ReadingMetricsTests: XCTestCase {
+    private func sample() -> Book {
+        Book(title: "Pace", chapters: [Chapter(title: "One", blocks: [
+            ReadingBlock(text: "One two three four five. Six seven eight nine ten."),
+            ReadingBlock(text: "Eleven twelve thirteen fourteen fifteen.")
+        ]), Chapter(title: "Two", blocks: [ReadingBlock(kind: .heading, text: "Next"), ReadingBlock(text: "Sixteen seventeen eighteen nineteen twenty.")])])
+    }
+    func testRealAudioPaceScalesImmediatelyWithPlaybackSpeed() {
+        var pace = VoicePace()
+        pace.record(words: 100, audioSeconds: 30)
+        let metrics = ReadingMetrics(book: sample())
+        let normal = metrics.estimate(at: ReadingPosition(), elapsedSourceSeconds: 0, speed: 1, pace: pace, finished: false)
+        let fast = metrics.estimate(at: ReadingPosition(), elapsedSourceSeconds: 0, speed: 2.5, pace: pace, finished: false)
+        XCTAssertTrue(normal.measured)
+        XCTAssertEqual(normal.wordsPerMinute, 200)
+        XCTAssertEqual(fast.wordsPerMinute, 500)
+        XCTAssertEqual(fast.remainingSeconds, normal.remainingSeconds / 2.5, accuracy: 0.0001)
+    }
+    func testKnownAudioReplacesEstimateAndCurrentPlaybackIsSubtractedOnce() {
+        var metrics = ReadingMetrics(book: sample())
+        var pace = VoicePace(); pace.record(words: 100, audioSeconds: 30)
+        XCTAssertTrue(metrics.record(ReadingPosition(), seconds: 4))
+        XCTAssertFalse(metrics.record(ReadingPosition(), seconds: 4))
+        XCTAssertTrue(metrics.record(ReadingPosition(chapter: 0, segment: 2), seconds: 2))
+        let estimate = metrics.estimate(at: ReadingPosition(), elapsedSourceSeconds: 1.5, speed: 2, pace: pace, finished: false)
+        // 4s and 2s are known. Eleven words remain unrendered at 0.3s/word.
+        XCTAssertEqual(estimate.remainingSeconds, (4 + 2 + 11 * 0.3 - 1.5) / 2, accuracy: 0.0001)
+        let finished = metrics.estimate(at: ReadingPosition(), elapsedSourceSeconds: 1.5, speed: 2, pace: pace, finished: true)
+        XCTAssertEqual(finished.remainingSeconds, 0)
+        XCTAssertEqual(finished.remainingLabel, "Finished")
+    }
+    func testReplayAndPreviousParagraphNavigateAcrossChapters() {
+        let metrics = ReadingMetrics(book: sample())
+        XCTAssertEqual(metrics.paragraphStart(at: ReadingPosition(chapter: 0, segment: 1)), ReadingPosition(chapter: 0, segment: 0))
+        XCTAssertEqual(metrics.paragraphStart(at: ReadingPosition(chapter: 1, segment: 1), previous: true), ReadingPosition(chapter: 0, segment: 2))
+        XCTAssertEqual(metrics.paragraphStart(at: ReadingPosition(), previous: true), ReadingPosition())
+    }
+    func testPaceSurvivesPersistenceAndUsesAudioTimeRatherThanRenderTime() throws {
+        var pace = VoicePace(); pace.record(words: 100, audioSeconds: 40)
+        let restored = try JSONDecoder().decode(VoicePace.self, from: JSONEncoder().encode(pace))
+        XCTAssertEqual(restored.secondsPerWord, 0.4, accuracy: 0.0001)
+        XCTAssertTrue(restored.isMeasured)
+        XCTAssertEqual(ReadingMetrics.countWords("Hello, café! 📖 Read this."), 4)
+    }
+}

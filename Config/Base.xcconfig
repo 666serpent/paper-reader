@@ -1,0 +1,4 @@
+// Copy LocalSigning.xcconfig.example to LocalSigning.xcconfig for personal signing.
+STILL_TEAM_ID =
+STILL_BUNDLE_IDENTIFIER = app.still.reader
+#include? "../LocalSigning.xcconfig"

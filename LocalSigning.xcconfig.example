@@ -1,0 +1,3 @@
+// Your Apple Development team and a unique bundle identifier.
+STILL_TEAM_ID = YOURTEAMID
+STILL_BUNDLE_IDENTIFIER = app.yourname.stillreader
