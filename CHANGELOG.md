@@ -12,6 +12,7 @@
 - Added five procedural offline soundscapes with independent volume and playback speed.
 - Added library title/author editing, custom reading themes, neutral accents and listening hours in Settings.
 - Prepared public source, isolated local signing, pinned model setup, tests and documentation.
+- Split the theme editor into smaller views for Xcode 26 compiler compatibility.
 
 ## 0.3.1 (5) — 2026-12-11
 

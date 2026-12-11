@@ -108,23 +108,51 @@ struct ThemeEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { TextField("Name", text: $name); ColorPicker("Page", selection: $background, supportsOpacity: false); ColorPicker("Text", selection: $text, supportsOpacity: false); ColorPicker("Spoken word", selection: $highlight, supportsOpacity: false) }
-                Section {
-                    VStack(alignment: .leading, spacing: 12) { Text("A page to make your own."); Text("Listen.").padding(4).background(highlight.opacity(0.5), in: RoundedRectangle(cornerRadius: 4)) }
-                        .font(.system(size: 24, design: .serif)).foregroundStyle(text).padding(24).frame(maxWidth: .infinity, minHeight: 150).background(background, in: RoundedRectangle(cornerRadius: 16))
-                }
-            }.navigationTitle("New theme").toolbar {
+                themeFields
+                Section { themePreview }
+            }
+            .navigationTitle("New theme")
+            .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        let hex = background.readerHex
-                        let n = UInt64(hex, radix: 16) ?? 0
-                        let luminance = (0.2126 * Double((n >> 16) & 255) + 0.7152 * Double((n >> 8) & 255) + 0.0722 * Double(n & 255)) / 255
-                        let theme = ReaderTheme(name: name.trimmingCharacters(in: .whitespacesAndNewlines), background: hex, text: text.readerHex, highlight: highlight.readerHex, dark: luminance < 0.45)
-                        store.customThemes.append(theme); store.selectTheme(theme.id); dismiss()
-                    }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Save", action: saveTheme)
+                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
+    }
+    private var themeFields: some View {
+        Section {
+            TextField("Name", text: $name)
+            ColorPicker("Page", selection: $background, supportsOpacity: false)
+            ColorPicker("Text", selection: $text, supportsOpacity: false)
+            ColorPicker("Spoken word", selection: $highlight, supportsOpacity: false)
+        }
+    }
+    private var themePreview: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("A page to make your own.")
+            Text("Listen.").padding(4)
+                .background(highlight.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
+        }
+        .font(.system(size: 24, design: .serif))
+        .foregroundStyle(text)
+        .padding(24)
+        .frame(maxWidth: .infinity, minHeight: 150)
+        .background(background, in: RoundedRectangle(cornerRadius: 16))
+    }
+    private func saveTheme() {
+        let hex = background.readerHex
+        let n = UInt64(hex, radix: 16) ?? 0
+        let red = Double((n >> 16) & 255)
+        let green = Double((n >> 8) & 255)
+        let blue = Double(n & 255)
+        let luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
+        let theme = ReaderTheme(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                background: hex, text: text.readerHex,
+                                highlight: highlight.readerHex, dark: luminance < 0.45)
+        store.customThemes.append(theme)
+        store.selectTheme(theme.id)
+        dismiss()
     }
 }
