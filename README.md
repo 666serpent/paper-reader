@@ -2,7 +2,7 @@
 
 A personal, native iPhone reader that reads your books aloud, entirely on the device. SwiftUI navigation, system tabs and Liquid Glass on iOS 26, with a quiet fullscreen reading surface. No bookstore tab, account or speech subscription.
 
-**Current version: 0.4.1 (7).** Paper was previously called Still. The display name changed; the existing installation's bundle identifier and storage locations are preserved so an update keeps its library.
+**Current version: 0.4.2 (8).** Paper was previously called Still. The display name changed; the existing installation's bundle identifier and storage locations are preserved so an update keeps its library.
 
 <p><img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="Paper: a folded sheet with a highlighted line on charcoal"></p>
 
@@ -12,8 +12,8 @@ A personal, native iPhone reader that reads your books aloud, entirely on the de
 - CPU-only Core ML synthesis with cached, scheduled audio buffers, lock-screen controls, sleep timer, bookmarks and per-book voice, speed and position.
 - iOS predictions are limited to 96 tokens to reduce decoder memory spikes on long sentences; the resulting audio and word timings stay on one playback timeline.
 - Playback from 0.5× to 5.0× in 0.1 steps. Word highlighting follows model timing; it is an estimate, rather than a separate forced-alignment pass.
-- Tap to pause/resume. Swipe right during playback to replay the current paragraph. The replay gesture does nothing while paused.
-- Continuous scroll follows the spoken line at an adjustable vertical position. Playback hides the app controls, pace, time and progress; entering the reader hides the system status bar.
+- Tap to pause/resume. Swipe right from the left half of the reading area during playback to replay the current paragraph. The replay gesture does nothing while paused.
+- Continuous scroll follows the spoken line at an adjustable vertical position. Manual scrolling is locked during playback and restored when paused. Playback hides the app controls, pace, time and progress; entering the reader hides the system status bar.
 - Font sizes from 10–42 pt, built-in fonts or imported TTF/OTF/TTC files, justification, alignment, margins, line/paragraph/letter spacing, indent and hyphenation, with a live preview.
 - System, light, sepia, dark, black and custom reading themes, a neutral interface accent and an independent highlight color.
 - Offline, procedural Fireplace, Rain, Storm, Winter Wind and Coast ambience. No sample downloads; one short loop is held in memory. Ambience keeps its own speed when narration changes.

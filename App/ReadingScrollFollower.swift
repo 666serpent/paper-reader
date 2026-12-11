@@ -48,7 +48,10 @@ struct ReadingScrollFollower: UIViewRepresentable {
                     ancestor = view.superview
                 }
             }
-            guard let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating else { lastTimestamp = link.timestamp; return }
+            guard let scroll else { return }
+            if scroll.isScrollEnabled && (scroll.isTracking || scroll.isDragging || scroll.isDecelerating) {
+                lastTimestamp = link.timestamp; return
+            }
             let dt = min(0.05, max(1.0 / 120, lastTimestamp > 0 ? link.timestamp - lastTimestamp : 1.0 / 60))
             lastTimestamp = link.timestamp
             let point = marker.convert(CGPoint(x: 0, y: targetY), to: scroll)

@@ -11,7 +11,6 @@ struct ReaderView: View {
     @ViewState private var voices = false
     @ViewState private var options = false
     @ViewState private var speedOptions = false
-    @ViewState private var follow = true
     @ViewState private var imageData: Data?
     @ViewState private var focusedLine: FocusedReadingLine?
     private struct FocusedReadingLine: Equatable {
@@ -26,7 +25,7 @@ struct ReaderView: View {
         NavigationStack {
             GeometryReader { viewport in
                 ScrollViewReader { proxy in
-                    readingSurface(proxy: proxy, height: viewport.size.height)
+                    readingSurface(proxy: proxy, height: viewport.size.height, width: viewport.size.width)
                 }
             }
             // Overlay keeps text geometry fixed while the glass panel animates.
@@ -46,7 +45,6 @@ struct ReaderView: View {
                     Menu {
                         Button("Contents & bookmarks", systemImage: "list.bullet") { contents = true }
                         Button("Reading options", systemImage: "textformat.size") { options = true }
-                        Toggle("Follow narration", isOn: $follow)
                         Menu("Sleep timer", systemImage: "moon") {
                             ForEach([5, 15, 30, 45, 60], id: \.self) { minutes in Button("\(minutes) minutes") { player.setSleep(minutes: minutes) } }
                             Button("Turn off") { player.setSleep(minutes: nil) }
@@ -80,7 +78,7 @@ struct ReaderView: View {
             }
         }
     }
-    private func readingSurface(proxy: ScrollViewProxy, height: CGFloat) -> some View {
+    private func readingSurface(proxy: ScrollViewProxy, height: CGFloat, width: CGFloat) -> some View {
         ScrollView {
             if let chapter = player.chapter {
                 VStack(alignment: .leading, spacing: store.appearance.paragraphSpacing) {
@@ -113,7 +111,7 @@ struct ReaderView: View {
                                         let progress = min(1, max(0, ((player.activeCharacterPosition ?? Double(focus.line.characters.location)) - Double(focus.line.characters.location)) / Double(max(1, focus.line.characters.length))))
                                         ReadingScrollFollower(targetY: focus.line.rect.minY + focus.line.rect.height * progress,
                                                               focusHeight: store.appearance.focusHeight,
-                                                              enabled: follow && player.playing, reduceMotion: reduceMotion)
+                                                              enabled: player.playing, reduceMotion: reduceMotion)
                                             .frame(width: 1, height: 1).allowsHitTesting(false)
                                     }
                                     #endif
@@ -142,20 +140,18 @@ struct ReaderView: View {
             }
         }
         .background(background)
+        .scrollDisabled(player.playing)
         .scrollIndicators(player.playing ? .hidden : .automatic)
         .contentShape(Rectangle())
         .onTapGesture { player.toggle() }
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
-            guard value.translation.width > 45, abs(value.translation.width) > abs(value.translation.height) * 1.5, player.playing else { return }
+            guard player.playing, value.startLocation.x < width * 0.5,
+                  value.translation.width > 45, abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
             player.replayParagraph()
-            if let id = player.activeBlockID {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.45)) { proxy.scrollTo(id, anchor: .top) }
-            }
         })
         .accessibilityAction(named: Text("Replay paragraph")) { player.replayParagraph() }
         .accessibilityAction(named: Text("Pause or resume narration")) { player.toggle() }
         .onChange(of: focusedLine) { _, _ in centerSpokenLine(proxy) }
-        .onChange(of: follow) { _, enabled in if enabled { centerSpokenLine(proxy) } }
         .onChange(of: player.playing) { _, active in if active { centerSpokenLine(proxy) } }
         .onChange(of: height) { _, _ in centerSpokenLine(proxy) }
         .onChange(of: player.activeBlockID) { _, id in
@@ -196,7 +192,7 @@ struct ReaderView: View {
     }
     private func centerSpokenLine(_ proxy: ScrollViewProxy) {
         #if !os(iOS)
-        guard follow, player.playing, let focus = focusedLine, focus.blockID == player.activeBlockID else { return }
+        guard player.playing, let focus = focusedLine, focus.blockID == player.activeBlockID else { return }
         DispatchQueue.main.async {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) { proxy.scrollTo(focus.id, anchor: .center) }
         }

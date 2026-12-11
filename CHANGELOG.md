@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.4.2 (8) — 2026-12-12
+
+- Limited paragraph replay to rightward swipes starting in the left half of the reading area.
+- Locked manual scrolling during narration and made line following mandatory. Pausing restores manual scrolling; tap to pause/resume remains available.
+- Kept paragraph replay on the narration-following path instead of jumping to the top of the paragraph.
+
 ## 0.4.1 (7) — 2026-12-12
 
 - Fixed a playback crash caused by long Kokoro predictions exceeding the iPhone's memory limit. iOS now renders at most 96 tokens per prediction and joins the resulting audio and word timings.

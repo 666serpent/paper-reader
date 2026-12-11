@@ -1,4 +1,8 @@
-# Validation — 0.4.1 (7)
+# Validation — 0.4.2 (8)
+
+The 0.4.2 gesture update limits paragraph replay to swipes beginning in the left half of the viewport, disables user scrolling during playback, and keeps narration following active while the scroll view is locked. The signed Debug arm64 build, version 0.4.2 (8), built successfully and was installed and launched on the connected iPhone through Xcode. Code-signature verification passed. Physical gesture review is pending.
+
+## Playback crash regression — 0.4.1 (7)
 
 Checked on 2026-12-12 with Xcode 27.2 and a physical iPhone 14 Pro running iOS 26.3.1. No simulator runtime was downloaded.
 
