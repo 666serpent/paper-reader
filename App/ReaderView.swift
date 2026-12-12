@@ -14,6 +14,7 @@ struct ReaderView: View {
     @ViewState private var imageData: Data?
     @ViewState private var focusedLine: FocusedReadingLine?
     @ViewState private var lastReplaySwipeTime: TimeInterval?
+    @ViewState private var controlsHeight: CGFloat = 0
     private struct FocusedReadingLine: Equatable {
         let blockID: UUID
         let line: ReadingTextLine
@@ -31,10 +32,14 @@ struct ReaderView: View {
             }
             // Overlay keeps text geometry fixed while the glass panel animates.
             .overlay(alignment: .bottom) {
-                if controlsVisible {
-                    controls.padding(.horizontal, 12).padding(.bottom, 8)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                }
+                VStack(spacing: 0) {
+                    if controlsVisible {
+                        controls
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 + 8 }
+                            .padding(.horizontal, 12).padding(.bottom, 8)
+                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    }
+                }.animation(reduceMotion ? .easeOut(duration: 0.1) : .easeOut(duration: 0.2), value: controlsVisible)
             }
             .navigationTitle("")
             .toolbar {
@@ -45,17 +50,13 @@ struct ReaderView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("Contents & bookmarks", systemImage: "list.bullet") { contents = true }
-                        Button("Reading options", systemImage: "textformat.size") { options = true }
-                        Menu("Sleep timer", systemImage: "moon") {
-                            ForEach([5, 15, 30, 45, 60], id: \.self) { minutes in Button("\(minutes) minutes") { player.setSleep(minutes: minutes) } }
-                            Button("Turn off") { player.setSleep(minutes: nil) }
-                        }
+                        Button("Reader settings", systemImage: "slider.horizontal.3") { options = true }
+
                     } label: { Image(systemName: "ellipsis").accessibilityLabel("Reader menu") }
                 }
             }
             .foregroundStyle(store.pageText)
             .readerChrome(visible: controlsVisible)
-            .animation(reduceMotion ? .easeOut(duration: 0.1) : .easeOut(duration: 0.2), value: player.playing)
         }
         .alert("Playback", isPresented: Binding(get: { (player.error != nil || store.error != nil) && !voices && !contents && !options && !speedOptions }, set: { if !$0 { player.error = nil; store.error = nil } })) {
             Button("OK") { player.error = nil; store.error = nil }
@@ -71,7 +72,7 @@ struct ReaderView: View {
         }
         .sheet(isPresented: $contents) { contentsView }
         .sheet(isPresented: $voices) { NavigationStack { VoiceList(forBook: bookID) } }
-        .sheet(isPresented: $options) { NavigationStack { ReadingOptionsView() } }
+        .sheet(isPresented: $options) { NavigationStack { ReadingOptionsView(bookID: bookID) } }
         .sheet(isPresented: $speedOptions) { speedSheet }
         .sheet(isPresented: Binding(get: { imageData != nil }, set: { if !$0 { imageData = nil } })) {
             if let data = imageData, let image = platformImage(data) {
@@ -94,6 +95,7 @@ struct ReaderView: View {
                             if let book, let asset = block.asset, let url = store.asset(book, asset), let data = try? Data(contentsOf: url), let image = platformImage(data) {
                                 Button { imageData = data } label: { image.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 6)) }
                                     .buttonStyle(.plain).accessibilityLabel("Open illustration")
+                                    .allowsHitTesting(!player.playing)
                             }
                         } else {
                             paragraph(block)
@@ -144,7 +146,12 @@ struct ReaderView: View {
         .scrollDisabled(player.playing)
         .scrollIndicators(player.playing ? .hidden : .automatic)
         .contentShape(Rectangle())
-        .onTapGesture { player.toggle() }
+        .onTapGesture(coordinateSpace: .local) { location in
+            // The floating controls own this area. A tap in their margins must
+            // never fall through and accidentally start/hide the player.
+            guard player.playing || location.y < height - controlsHeight else { return }
+            player.toggle()
+        }
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
             guard player.playing, value.startLocation.x < width * 0.5,
                   value.translation.width > 45, abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
@@ -230,75 +237,56 @@ struct ReaderView: View {
     }
     private var speedLabel: String { String(format: "%.1f×", player.speed) }
     private var speedSheet: some View {
-        NavigationStack {
-            VStack(spacing: 24) {
-                HStack(spacing: 28) {
-                    Button { player.setSpeed(player.speed - 0.1) } label: { Image(systemName: "minus").font(.title3.weight(.semibold)).frame(width: 48, height: 48).readingGlass() }
-                        .disabled(player.speed <= 0.5).accessibilityLabel("Slower by 0.1")
-                    Text(speedLabel).font(.system(size: 48, weight: .medium, design: .rounded)).monospacedDigit()
-                        .contentTransition(.numericText()).frame(minWidth: 132)
-                    Button { player.setSpeed(player.speed + 0.1) } label: { Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 48, height: 48).readingGlass() }
-                        .disabled(player.speed >= 5).accessibilityLabel("Faster by 0.1")
-                }.buttonStyle(.plain).padding(.top, 12)
-                VStack(spacing: 8) {
-                    Slider(value: Binding(get: { Double(player.speed) }, set: { player.setSpeed(Float($0)) }), in: 0.5...5, step: 0.1)
-                        .accessibilityLabel("Reading speed").accessibilityValue(speedLabel)
-                    HStack { Text("0.5×"); Spacer(); Text("5.0×") }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                }
-                HStack(spacing: 10) {
-                    ForEach([Float(0.8), 1, 1.5, 2, 3], id: \.self) { value in
-                        Button { player.setSpeed(value) } label: {
-                            Text(String(format: "%.1f×", value)).font(.subheadline.weight(.medium)).frame(maxWidth: .infinity).padding(.vertical, 11)
-                                .background(abs(player.speed - value) < 0.01 ? Color.accentColor.opacity(0.2) : Color.primary.opacity(0.06), in: Capsule())
-                        }.buttonStyle(.plain)
-                    }
-                }
-                VStack(spacing: 6) {
-                    estimateLabel.font(.footnote)
-                    Text("Saved pace estimate for this book and voice.").font(.caption)
-                }.foregroundStyle(.secondary)
-            }.padding(.horizontal, 24).padding(.bottom, 24)
-                .animation(.easeOut(duration: 0.16), value: player.speed)
-                .navigationTitle("Reading speed")
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { speedOptions = false } } }
-        }
-        .presentationDetents([.height(405)])
-        .presentationDragIndicator(.visible)
+        NavigationStack { PlaybackSpeedView(showsDone: true) }
+            .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
     private var controls: some View {
-        VStack(spacing: 13) {
-            HStack {
-                Button { contents = true } label: { Label(player.chapter?.title ?? "Contents", systemImage: "list.bullet").font(.caption).lineLimit(1) }.buttonStyle(.plain)
-                Spacer()
-                if let until = player.sleepUntil { Image(systemName: "moon.fill").font(.caption); Text(until, style: .timer).font(.caption.monospacedDigit()) }
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Button { contents = true } label: {
+                    Label(player.chapter?.title ?? "Contents", systemImage: "list.bullet")
+                        .font(.subheadline.weight(.medium)).lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                }.accessibilityLabel("Contents and bookmarks")
                 Text("\(Int((book?.progress ?? 0) * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
-            ProgressView(value: Double(player.position.segment), total: Double(max(1, player.segments.count))).tint(.accentColor)
-            estimateLabel.font(.caption).foregroundStyle(.secondary)
-            HStack(spacing: 12) {
+            ProgressView(value: Double(player.position.segment), total: Double(max(1, player.segments.count))).tint(.primary).allowsHitTesting(false)
+            HStack(spacing: 0) {
                 Button { speedOptions = true } label: {
-                    Text(speedLabel).font(.subheadline.weight(.semibold)).monospacedDigit().padding(.horizontal, 12).padding(.vertical, 9)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
+                    Text(speedLabel).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
                 }.accessibilityLabel("Reading speed, \(speedLabel)")
-                Spacer(minLength: 0)
-                Button { player.skip(-1) } label: { Image(systemName: "backward.end.fill").font(.title3).frame(width: 35, height: 44) }.accessibilityLabel("Previous sentence")
+                Button { player.skip(-1) } label: {
+                    Image(systemName: "backward.end.fill").font(.title3).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
+                }.accessibilityLabel("Previous sentence")
                 Button { player.toggle() } label: {
                     ZStack {
-                        Circle().fill(Color.primary).frame(width: 58, height: 58)
-                        if player.generating { ProgressView().tint(background) }
+                        Circle().fill(Color.primary).frame(width: 56, height: 56)
+                        if player.generating { ProgressView().tint(background).allowsHitTesting(false) }
                         else { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.title2).foregroundStyle(background).offset(x: player.playing ? 0 : 2) }
-                    }
+                    }.frame(width: 64, height: 64).contentShape(Rectangle())
                 }.accessibilityLabel(player.playing ? "Pause" : "Play")
-                Button { player.skip(1) } label: { Image(systemName: "forward.end.fill").font(.title3).frame(width: 35, height: 44) }.accessibilityLabel("Next sentence")
-                Spacer(minLength: 0)
-                Button { voices = true } label: { Image(systemName: "waveform").font(.title3).frame(width: 44, height: 44) }.accessibilityLabel("Choose voice")
-            }.buttonStyle(.plain)
-            Label(Voice.all.first { $0.id == book?.voiceID }?.name ?? "Kokoro", systemImage: "waveform")
-                .font(.caption).foregroundStyle(.secondary)
-        }.padding(18).readingGlass()
+                Button { player.skip(1) } label: {
+                    Image(systemName: "forward.end.fill").font(.title3).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
+                }.accessibilityLabel("Next sentence")
+                Button { options = true } label: {
+                    Image(systemName: "slider.horizontal.3").font(.title3).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
+                }.accessibilityLabel("Reader settings")
+            }
+            VStack(spacing: 4) {
+                estimateLabel
+                if let until = player.sleepUntil { Text(until, style: .timer).monospacedDigit() }
+            }.font(.caption).foregroundStyle(.secondary).allowsHitTesting(false)
+        }
+        .buttonStyle(ReaderControlButtonStyle())
+        .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: 520)
+        .readingGlass()
+        .background {
+            RoundedRectangle(cornerRadius: 28).fill(.clear)
+                .contentShape(RoundedRectangle(cornerRadius: 28))
+                .onTapGesture { } // Only the background consumes gaps between buttons.
+        }
+        .allowsHitTesting(controlsVisible)
     }
     private var contentsView: some View {
         NavigationStack {
@@ -326,5 +314,14 @@ struct ReaderView: View {
                 }
             }.navigationTitle("Contents").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { contents = false } } }
         }
+    }
+}
+
+struct ReaderControlButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.55 : 1)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }

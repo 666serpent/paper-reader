@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.5.0 (10) — 2026-12-12
+
+- Replaced spectral time-pitch processing with Sonic's speech-specific tempo processor for 0.5×–5× playback. Original audio is unchanged at 1×; speed changes reprocess unplayed cached PCM off the UI thread and retain the source position.
+- Added source/output timeline mapping, cancellation of stale speed conversions, and guards for an audio clock that has not started yet.
+- Rebuilt settings around shared Text & layout, Appearance, Focus & gestures and Listening destinations. Moved storage and acknowledgements into separate pages; speed and sound now have consistent controls.
+- Enlarged reader, mini-player and voice preview tap targets, added pressed feedback and protected the reading page from taps through player-panel gaps. Kept playback control animations separate from the page geometry.
+- Added pitch/duration, live speed-change and asynchronous cancellation/completion regressions, plus a local speech comparison tool. Fixed WAV finalization in the smoke tool.
+
 ## 0.4.3 (9) — 2026-12-12
 
 - Two rightward swipes from the left half within 0.8 seconds now go to the previous paragraph. One swipe still replays the current paragraph. Pausing resets the double-swipe window.

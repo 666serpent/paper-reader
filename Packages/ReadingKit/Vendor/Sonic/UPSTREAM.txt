@@ -1,0 +1,4 @@
+Sonic by Bill Cox
+https://github.com/waywardgeek/sonic
+Commit: b93885dcb70aae50c6f76b0fe4e0868f029a077e
+Apache License 2.0. Unmodified sonic.c and sonic.h.

@@ -4,6 +4,87 @@ import AudioToolbox
 @testable import ReaderCore
 
 final class NarrationAudioTests: XCTestCase {
+    func testBackgroundTempoAcceptsOnlyTheLatestSpeedAndCompletesOnce() async throws {
+        var description = AudioComponentDescription(componentType: kAudioUnitType_Mixer, componentSubType: kAudioUnitSubType_MultiChannelMixer, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+        guard AudioComponentFindNext(nil, &description) != nil else { throw XCTSkip("Run the native ReaderAudioTests scheme for audio-unit checks.") }
+        let completed = expectation(description: "Latest generation completed once")
+        completed.assertForOverFulfill = true
+        let audio = try await MainActor.run {
+            let audio = NarrationAudio()
+            audio.synchronousOfflineProcessing = false
+            audio.onError = { XCTFail($0.localizedDescription) }
+            try audio.engine.enableManualRenderingMode(.offline, format: NarrationAudio.format, maximumFrameCount: 4096)
+            let pcm = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 72_000)!
+            pcm.frameLength = 72_000
+            for index in 0..<72_000 { pcm.floatChannelData![0][index] = 0.2 * sin(Float(index) * 2 * .pi * 220 / 24_000) }
+            audio.schedule(pcm, at: 0) { completed.fulfill() }
+            try audio.play()
+            audio.rate = 3
+            audio.rate = 2
+            return audio
+        }
+        // Yield the main actor so the production conversion queue can deliver
+        // its prepared PCM, exactly as it does while the UI handles touches.
+        try await Task.sleep(nanoseconds: 250_000_000)
+        await MainActor.run {
+            let output = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 4096)!
+            do {
+                for _ in 0..<14 { XCTAssertEqual(try audio.engine.renderOffline(4096, to: output), .success) }
+                XCTAssertEqual(audio.sampleTime, 72_000, accuracy: 240)
+                audio.rate = 4 // Change at EOF before queued callbacks run.
+            } catch { XCTFail(error.localizedDescription) }
+        }
+        await fulfillment(of: [completed], timeout: 2)
+        await MainActor.run { audio.stop() }
+    }
+
+    func testSpeechTempoPreservesPitchAndDurationThroughFiveTimes() throws {
+        let step = 2.0 * Double.pi * 220.0 / 24_000.0
+        let input: [Float] = (0..<72_000).map { Float(0.3 * sin(Double($0) * step)) }
+        for rate: Float in [0.5, 1, 1.3, 2, 3, 5] {
+            let output = try SpeechTempo.samples(input, rate: rate)
+            XCTAssertTrue(output.allSatisfy(\.isFinite))
+            XCTAssertEqual(Double(output.count) / 24_000, 3 / Double(rate), accuracy: 0.045)
+            let window = Array(output.dropFirst(2400).dropLast(2400))
+            let crossings = zip(window, window.dropFirst()).filter { $0 <= 0 && $1 > 0 }.count
+            XCTAssertEqual(Double(crossings) * 24_000 / Double(window.count), 220, accuracy: 4, "Pitch changed at \(rate)x")
+            if rate == 1 { XCTAssertEqual(output, input, "Normal speed must bypass tempo processing") }
+        }
+    }
+
+    func testLiveSpeedChangeKeepsSourcePositionAndReschedulesUnplayedAudio() throws {
+        var description = AudioComponentDescription(componentType: kAudioUnitType_Mixer, componentSubType: kAudioUnitSubType_MultiChannelMixer, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+        guard AudioComponentFindNext(nil, &description) != nil else { throw XCTSkip("Run the native ReaderAudioTests scheme for audio-unit checks.") }
+        try MainActor.assumeIsolated {
+            let audio = NarrationAudio()
+            defer { audio.stop() }
+            var failures: [String] = []
+            audio.onError = { failures.append($0.localizedDescription) }
+            try audio.engine.enableManualRenderingMode(.offline, format: NarrationAudio.format, maximumFrameCount: 4096)
+            for sentence in 0..<3 {
+                let pcm = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 24_000)!
+                pcm.frameLength = 24_000
+                for index in 0..<24_000 { pcm.floatChannelData![0][index] = 0.2 * sin(Float(index) * 2 * .pi * 220 / 24_000) }
+                audio.schedule(pcm, at: Int64(sentence * 24_000)) {}
+            }
+            try audio.play()
+            let output = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 4096)!
+            for _ in 0..<3 { XCTAssertEqual(try audio.engine.renderOffline(4096, to: output), .success) }
+            let before = audio.sampleTime
+            XCTAssertGreaterThan(before, 0)
+            audio.rate = 3
+            XCTAssertEqual(audio.sampleTime, before, accuracy: 240)
+            var last = before
+            for _ in 0..<8 {
+                XCTAssertEqual(try audio.engine.renderOffline(4096, to: output), .success)
+                XCTAssertGreaterThanOrEqual(audio.sampleTime, last)
+                last = audio.sampleTime
+            }
+            XCTAssertEqual(last, 72_000, accuracy: 240)
+            XCTAssertTrue(failures.isEmpty, "\(failures)")
+        }
+    }
+
     func testScheduledSentencesHaveNoSilentBoundaryAtNormalAndFastRates() throws {
         var description = AudioComponentDescription(componentType: kAudioUnitType_FormatConverter, componentSubType: kAudioUnitSubType_NewTimePitch, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
         guard AudioComponentFindNext(nil, &description) != nil else {

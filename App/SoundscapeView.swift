@@ -2,11 +2,15 @@ import SwiftUI
 import ReaderCore
 
 struct SoundscapeView: View {
+    var body: some View { NavigationStack { SoundscapeSettingsView(showsDone: true) } }
+}
+
+struct SoundscapeSettingsView: View {
     @EnvironmentObject var store: ReaderStore
     @EnvironmentObject var player: SpeechPlayer
     @Environment(\.dismiss) private var dismiss
+    var showsDone = false
     var body: some View {
-        NavigationStack {
             List {
                 Section {
                     ForEach(Soundscape.allCases) { scene in
@@ -29,8 +33,7 @@ struct SoundscapeView: View {
                     }
                 }
             }.navigationTitle("Soundscapes")
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { if player.ambiencePreviewing { player.toggleAmbiencePreview() }; dismiss() } } }
+                .toolbar { if showsDone { ToolbarItem(placement: .confirmationAction) { Button("Done") { if player.ambiencePreviewing { player.toggleAmbiencePreview() }; dismiss() } } } }
                 .onDisappear { if player.ambiencePreviewing { player.toggleAmbiencePreview() } }
-        }
     }
 }

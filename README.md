@@ -2,7 +2,7 @@
 
 A personal, native iPhone reader that reads your books aloud, entirely on the device. SwiftUI navigation, system tabs and Liquid Glass on iOS 26, with a quiet fullscreen reading surface. No bookstore tab, account or speech subscription.
 
-**Current version: 0.4.3 (9).** Paper was previously called Still. The display name changed; the existing installation's bundle identifier and storage locations are preserved so an update keeps its library.
+**Current version: 0.5.0 (10).** Paper was previously called Still. The display name changed; the existing installation's bundle identifier and storage locations are preserved so an update keeps its library.
 
 <p><img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="Paper: a folded sheet with a highlighted line on charcoal"></p>
 
@@ -11,9 +11,10 @@ A personal, native iPhone reader that reads your books aloud, entirely on the de
 - 28 bundled American and British English Kokoro-82M voices, including Bella, Heart, Nicole and Michael. Bella is the default.
 - CPU-only Core ML synthesis with cached, scheduled audio buffers, lock-screen controls, sleep timer, bookmarks and per-book voice, speed and position.
 - iOS predictions are limited to 96 tokens to reduce decoder memory spikes on long sentences; the resulting audio and word timings stay on one playback timeline.
-- Playback from 0.5× to 5.0× in 0.1 steps. Word highlighting follows model timing; it is an estimate, rather than a separate forced-alignment pass.
+- Playback from 0.5× to 5.0× in 0.1 steps. Sonic performs pitch-synchronous speech tempo processing off the UI thread; 1× bypasses processing, and speed changes reuse cached original audio while retaining the source position. Word highlighting follows model timing; it is an estimate, rather than a separate forced-alignment pass.
 - Tap to pause/resume. Swipe right from the left half of the reading area during playback to replay the current paragraph. Two such swipes within 0.8 seconds go to the previous paragraph. The replay gesture does nothing while paused.
 - Continuous scroll follows the spoken line at an adjustable vertical position. Manual scrolling is locked during playback and restored when paused. Playback hides the app controls, pace, time and progress; entering the reader hides the system status bar.
+- Shared reader/settings navigation groups Text & layout, Appearance, Focus & gestures and Listening. The paused reader uses larger transport buttons; its background cannot start playback through gaps in the panel.
 - Font sizes from 10–42 pt, built-in fonts or imported TTF/OTF/TTC files, justification, alignment, margins, line/paragraph/letter spacing, indent and hyphenation, with a live preview.
 - System, light, sepia, dark, black and custom reading themes, a neutral interface accent and an independent highlight color.
 - Offline, procedural Fireplace, Rain, Storm, Winter Wind and Coast ambience. No sample downloads; one short loop is held in memory. Ambience keeps its own speed when narration changes.
@@ -64,6 +65,8 @@ swift run ReaderSmoke .
 ./Tools/build-iphone.sh
 ```
 
+Generate local voice samples for listening comparison with `python3 Tools/compare-speech.py Bella-sample.wav /path/to/audio-review` after the speech smoke check. These files stay outside Git.
+
 Run the **ReaderAudioTests** scheme on **My Mac** with Product → Test for native offline audio-unit checks. A restricted command-line host can skip those two cases when Apple's audio units are unavailable. No iPhone simulator is required. Tests cover import/persistence, Unicode text ranges, actual line layout, playback joins at 0.5×/1×/1.3×/5×, independent ambience pitch, pace formulas, catalog parsing and settings round-trips.
 
 For a physical-device playback regression, choose **PlaybackSmoke** and your iPhone, then Run. This debug-only scheme copies the last-opened book into a separate test library and starts narration at its saved voice, speed and position. It reports memory samples and a result in Xcode's console. It does not persist test progress or listening time to the original library; the normal audio cache is shared. Return to **StillReader** for normal use.
@@ -85,6 +88,6 @@ English speech only. Text PDFs are reflowed; scanned PDFs require OCR that is no
 
 ## Source and licenses
 
-Original Paper code and vector-drawn icon are [MIT licensed](LICENSE). Vendored dependencies retain their own licenses. Kokoro weights/voices, the Core ML conversion, Misaki-derived phonemizer and BART fallback use Apache 2.0; ZIPFoundation uses MIT. Versions, local modifications and full license locations are recorded in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). User-imported books and fonts are not part of this source distribution.
+Original Paper code and vector-drawn icon are [MIT licensed](LICENSE). Vendored dependencies retain their own licenses. Kokoro weights/voices, the Core ML conversion, Misaki-derived phonemizer and BART fallback use Apache 2.0; Sonic also uses Apache 2.0, and ZIPFoundation uses MIT. Versions, local modifications and full license locations are recorded in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). User-imported books and fonts are not part of this source distribution.
 
 The pinned model release is [Jud/kokoro-coreml, models-2026-03-23](https://github.com/Jud/kokoro-coreml/releases/tag/models-2026-03-23); checksums are in `MODEL-SHA256.txt`. Paper is independent of Sandbook, Apple Books and book-download websites.

@@ -151,6 +151,7 @@ actor SpeechWorker {
 
     func connect(_ store: ReaderStore) {
         guard self.store == nil else { return }; self.store = store
+        audio.onError = { [weak self] error in self?.fail(error) }
         updateAmbience()
         configurationObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in

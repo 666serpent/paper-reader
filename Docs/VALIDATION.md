@@ -1,4 +1,17 @@
-# Validation — 0.4.3 (9)
+# Validation — 0.5.0 (10)
+
+Checked locally on 2026-12-12 with Xcode 27.2 and macOS 27.2.1. The iPhone was not used for this update; no simulator runtime was downloaded.
+
+- **iPhone build:** signed Debug arm64 build 0.5.0 (10), generic device destination in native Xcode, succeeded. Code-signature verification passed, and the linked binary contains Sonic. A local signed IPA is prepared; this version has not been installed on the phone.
+- **Settings and controls:** shared native destinations for text/layout, appearance, focus/gestures and listening; reader transport and voice controls have larger rectangular hit regions and pressed feedback. Player-panel background taps are consumed, and the page gesture excludes the paused panel area. Physical hit testing, Dynamic Type and visual review on iPhone remain pending.
+- **Swift package suite:** 26 cases, 22 passed, 4 audio-host skips, no failures.
+- **Native ReaderAudioTests:** 18 passed, no skips or failures. Includes Sonic duration/pitch checks at 0.5×, 1×, 1.3×, 2×, 3× and 5×; exact original PCM at 1×; gap checks at sentence joins; independent ambience; a live 1×→3× change preserving source position; rapid background speed changes, stale-work cancellation and completion at EOF. These are signal/timing checks, not a subjective intelligibility score.
+- **Startup timing regression:** rapid changes before the first prepared buffer exposed an invalid AVAudioPlayerNode timestamp. The source-clock accessor now checks timestamp validity before asking the node to convert it. A speed change at EOF also explicitly completes heard requests before cancelling their old callbacks.
+- **Real Kokoro smoke:** cold concurrent Bella/Heart/Michael requests, voice-error propagation, repeated/Unicode word timestamps and finite output checks passed. The reference Bella sentence contains 4.705 seconds of source audio.
+- **Local listening samples:** the comparison tool produced 2× (2.348 s), 3× (1.561 s) and 5× (0.931 s) versions from that reference using the pinned Sonic source. Audio is kept outside Git. Sonic uses pitch-synchronous tempo processing; matching another app's subjective sound has not been established.
+- **Licenses:** Sonic is pinned to source commit b93885dcb70aae50c6f76b0fe4e0868f029a077e, its source headers are unchanged, and Apache 2.0 notices are included.
+
+## Gesture update — 0.4.3 (9)
 
 Double-swipe update: two qualifying left-half swipes within 0.8 seconds request the previous paragraph; one swipe replays the current paragraph. The signed iPhone build, version 0.4.3 (9), built successfully, passed signature verification, and was installed and launched through Xcode. Physical gesture review is pending.
 

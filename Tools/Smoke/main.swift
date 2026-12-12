@@ -55,8 +55,12 @@ let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!
 let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(result.samples.count))!
 buffer.frameLength = buffer.frameCapacity
 result.samples.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: $0.count) }
-let file = try AVAudioFile(forWriting: root.appendingPathComponent("Bella-sample.wav"), settings: format.settings)
-try file.write(from: buffer)
+func writeSample(_ buffer: AVAudioPCMBuffer, to url: URL) throws {
+    // Close before process exit so the WAV frame count/header is finalized.
+    let file = try AVAudioFile(forWriting: url, settings: buffer.format.settings)
+    try file.write(from: buffer)
+}
+try writeSample(buffer, to: root.appendingPathComponent("Bella-sample.wav"))
 print("PASS Bella: \(result.samples.count) finite PCM samples; \(Double(result.samples.count)/24000) sec audio; \(Date().timeIntervalSince(start)) sec generation including warmup")
 let alignedText = "Again, again. 📖 A café feels like home."
 let aligned = try engine.synthesize(text: alignedText, voice: "af_bella")

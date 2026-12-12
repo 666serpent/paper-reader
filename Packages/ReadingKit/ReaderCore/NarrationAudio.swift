@@ -1,49 +1,141 @@
 import AVFoundation
+import Foundation
 
-/// One uninterrupted sample timeline. Buffers are scheduled before their turn,
-/// so sentence transitions never wait for a player delegate or file decoder.
+/// Gap-free playback of speech processed with a pitch-synchronous tempo engine.
+/// Public frame positions stay in original 24 kHz source audio, including after
+/// a live speed change, so word highlighting and progress keep the same clock.
 @MainActor public final class NarrationAudio {
     let engine = AVAudioEngine()
     let node = AVAudioPlayerNode()
-    let timePitch = AVAudioUnitTimePitch()
     private let ambienceNode = AVAudioPlayerNode()
     private var ambienceBuffer: AVAudioPCMBuffer?
     private var ambienceScheduled = false
+    private let conversionQueue = DispatchQueue(label: "Paper.SpeechTempo", qos: .userInitiated)
+    private var generation = Generation()
+    private var requests: [Request] = []
+    private var timeline: [Span] = []
+    private var outputCursor: Int64 = 0
+    private var resumeFrame: Int64 = 0
+    private var wantsPlayback = false
+    private var selectedRate: Float = 1
+    // Native offline tests may opt into the production dispatch path too.
+    var synchronousOfflineProcessing = true
+    public var onError: ((Error) -> Void)?
     nonisolated public static let sampleRate = 24_000.0
     nonisolated public static var format: AVAudioFormat {
         AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
     }
-
+    private final class Generation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return value }
+        func cancel() { lock.lock(); value = true; lock.unlock() }
+    }
+    private struct Request: @unchecked Sendable {
+        let id = UUID()
+        let buffer: AVAudioPCMBuffer
+        let start: Int64
+        let completion: @Sendable () -> Void
+        var end: Int64 { start + Int64(buffer.frameLength) }
+    }
+    private struct Span {
+        let sourceStart: Int64
+        let sourceEnd: Int64
+        let outputStart: Int64
+        let outputEnd: Int64
+        func sourceFrame(at output: Int64) -> Int64 {
+            let fraction = Double(min(outputEnd, max(outputStart, output)) - outputStart) / Double(max(1, outputEnd - outputStart))
+            return sourceStart + Int64(fraction * Double(sourceEnd - sourceStart))
+        }
+    }
     public init() {
         engine.attach(node)
-        engine.attach(timePitch)
         engine.attach(ambienceNode)
-        engine.connect(node, to: timePitch, format: Self.format)
-        engine.connect(timePitch, to: engine.mainMixerNode, format: Self.format)
+        engine.connect(node, to: engine.mainMixerNode, format: Self.format)
         engine.connect(ambienceNode, to: engine.mainMixerNode, format: Self.format)
     }
-
     public var rate: Float {
-        get { timePitch.rate }
-        set { timePitch.rate = min(5, max(0.5, newValue)) }
+        get { selectedRate }
+        set {
+            let next = min(5, max(0.5, newValue.isFinite ? newValue : 1))
+            guard next != selectedRate else { return }
+            let source = sampleTime
+            selectedRate = next
+            guard !requests.isEmpty else { return }
+            // Reprocess only unplayed source PCM. Stale conversions and node
+            // completions cannot advance the new timeline.
+            generation.cancel(); generation = Generation()
+            node.stop(); outputCursor = 0; timeline.removeAll(); resumeFrame = source
+            let finished = requests.filter { $0.end <= source }
+            requests.removeAll { $0.end <= source }
+            for request in requests { convert(request, from: source) }
+            // A speed change can beat a queued dataPlayedBack callback at EOF.
+            // Complete those requests once rather than leaving the book playing.
+            for request in finished { request.completion() }
+        }
     }
     public var isRunning: Bool { engine.isRunning }
     public var sampleTime: AVAudioFramePosition {
-        guard let render = node.lastRenderTime, let time = node.playerTime(forNodeTime: render) else { return 0 }
-        // Follow audible speech rather than frames waiting in the output device.
-        let latency = timePitch.latency + engine.outputNode.presentationLatency
-        return max(0, time.sampleTime - Int64(latency * Double(rate) * Self.sampleRate))
+        guard let render = node.lastRenderTime,
+              render.isSampleTimeValid || render.isHostTimeValid,
+              let time = node.playerTime(forNodeTime: render) else { return resumeFrame }
+        let latency = engine.isInManualRenderingMode ? 0 : engine.outputNode.presentationLatency
+        let output = max(0, time.sampleTime - Int64(latency * Self.sampleRate))
+        if let span = timeline.first(where: { output < $0.outputEnd }) { return span.sourceFrame(at: output) }
+        return timeline.last?.sourceEnd ?? resumeFrame
     }
     public func schedule(_ buffer: AVAudioPCMBuffer, at frame: AVAudioFramePosition, completion: @escaping @Sendable () -> Void) {
-        node.scheduleBuffer(buffer, at: AVAudioTime(sampleTime: frame, atRate: Self.sampleRate), options: [], completionCallbackType: .dataPlayedBack) { _ in completion() }
+        let request = Request(buffer: buffer, start: frame, completion: completion)
+        requests.append(request)
+        convert(request, from: resumeFrame)
+    }
+    private func convert(_ request: Request, from source: Int64) {
+        let offset = Int(max(0, source - request.start))
+        guard offset < request.buffer.frameLength else { return }
+        let token = generation, speed = selectedRate
+        // Offline native tests render synchronously. Production conversion is
+        // serialized off the UI thread, separate from Core ML inference.
+        if engine.isInManualRenderingMode && synchronousOfflineProcessing {
+            do { accept(try SpeechTempo.buffer(request.buffer, offset: offset, rate: speed), request: request, offset: offset, token: token) }
+            catch { onError?(error) }
+            return
+        }
+        conversionQueue.async { [weak self] in
+            guard !token.cancelled else { return }
+            do {
+                let buffer = try SpeechTempo.buffer(request.buffer, offset: offset, rate: speed)
+                DispatchQueue.main.async {
+                    self?.accept(buffer, request: request, offset: offset, token: token)
+                }
+            } catch {
+                DispatchQueue.main.async { guard !token.cancelled else { return }; self?.onError?(error) }
+            }
+        }
+    }
+    private func accept(_ buffer: AVAudioPCMBuffer, request: Request, offset: Int, token: Generation) {
+        guard token === generation, !token.cancelled else { return }
+        let start = outputCursor
+        outputCursor += Int64(buffer.frameLength)
+        timeline.append(Span(sourceStart: request.start + Int64(offset), sourceEnd: request.end, outputStart: start, outputEnd: outputCursor))
+        node.scheduleBuffer(buffer, at: AVAudioTime(sampleTime: start, atRate: Self.sampleRate), options: [], completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, token === self.generation, !token.cancelled else { return }
+                self.requests.removeAll { $0.id == request.id }
+                // Keep the latest completed span for a stable clock at the tail.
+                self.timeline.removeAll { $0.outputEnd < start }
+                request.completion()
+            }
+        }
+        if wantsPlayback && !node.isPlaying { node.play() }
     }
     public func play() throws {
         if !engine.isRunning { engine.prepare(); try engine.start() }
-        node.play()
+        wantsPlayback = true
+        if !timeline.isEmpty { node.play() }
         startAmbience()
     }
     public func configureAmbience(_ buffer: AVAudioPCMBuffer?, volume: Float) {
-        let wasPlaying = node.isPlaying || ambienceNode.isPlaying
+        let wasPlaying = wantsPlayback || ambienceNode.isPlaying
         ambienceNode.stop(); ambienceScheduled = false; ambienceBuffer = buffer
         ambienceNode.volume = min(1, max(0, volume))
         if wasPlaying { startAmbience() }
@@ -58,6 +150,10 @@ import AVFoundation
         if !engine.isRunning { engine.prepare(); try engine.start() }
         startAmbience()
     }
-    public func pause() { node.pause(); ambienceNode.pause() }
-    public func stop() { node.stop(); ambienceNode.stop(); ambienceScheduled = false; engine.stop(); engine.reset() }
+    public func pause() { wantsPlayback = false; node.pause(); ambienceNode.pause() }
+    public func stop() {
+        wantsPlayback = false; generation.cancel(); generation = Generation()
+        node.stop(); requests.removeAll(); timeline.removeAll(); outputCursor = 0; resumeFrame = 0
+        ambienceNode.stop(); ambienceScheduled = false; engine.stop(); engine.reset()
+    }
 }

@@ -8,10 +8,11 @@ let package = Package(
         .library(name: "KokoroCoreML", targets: ["KokoroCoreML"])
     ],
     targets: [
+        .target(name: "CSonic", path: "Vendor/Sonic", exclude: ["LICENSE", "UPSTREAM.txt"], publicHeadersPath: "include"),
         .target(name: "ZIPFoundation", path: "Vendor/ZIPFoundation/Sources"),
         .target(name: "BARTG2P", path: "Vendor/BARTG2P", resources: [.process("Resources")]),
         .target(name: "KokoroCoreML", dependencies: ["BARTG2P"], path: "Vendor/KokoroCoreML", resources: [.process("Resources")]),
-        .target(name: "ReaderCore", dependencies: ["ZIPFoundation"], path: "ReaderCore")
+        .target(name: "ReaderCore", dependencies: ["ZIPFoundation", "CSonic"], path: "ReaderCore")
     ],
     swiftLanguageModes: [.v5]
 )

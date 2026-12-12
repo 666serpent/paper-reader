@@ -70,11 +70,11 @@ private struct ReaderMiniPlayer: View {
                             Text(book.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                             Text(player.generating ? "Preparing voice…" : (player.chapter?.title ?? book.author)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Open \(book.title)")
+                    }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(ReaderControlButtonStyle()).accessibilityLabel("Open \(book.title)")
                 Button { player.toggle() } label: {
-                    Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.title3).frame(width: 44, height: 44)
-                }.buttonStyle(.plain).accessibilityLabel(player.playing ? "Pause" : "Play")
+                    Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.title3).frame(width: 52, height: 52).contentShape(Rectangle())
+                }.buttonStyle(ReaderControlButtonStyle()).accessibilityLabel(player.playing ? "Pause" : "Play")
             }.padding(.horizontal, 16).padding(.vertical, 8)
         }
     }

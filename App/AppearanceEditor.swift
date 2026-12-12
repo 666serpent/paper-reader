@@ -2,75 +2,162 @@ import SwiftUI
 import UniformTypeIdentifiers
 import ReaderCore
 
-struct ReadingOptionsView: View {
+/// The same destinations are used from the reader and the Settings tab.
+struct ReadingSettingsSections: View {
     @EnvironmentObject var store: ReaderStore
+    let bookID: UUID?
+    var body: some View {
+        Section("Reading") {
+            NavigationLink { TypographySettingsView() } label: { SettingsRow("Text & layout", symbol: "textformat.size", detail: "Font, size, spacing") }
+            NavigationLink { PageAppearanceSettingsView() } label: { SettingsRow("Appearance", symbol: "circle.lefthalf.filled", detail: "Page theme and spoken word") }
+            NavigationLink { FocusSettingsView() } label: { SettingsRow("Focus & gestures", symbol: "viewfinder", detail: "Follow position and reading controls") }
+        }
+        Section("Listening") {
+            NavigationLink { VoiceList(forBook: bookID) } label: {
+                SettingsRow(bookID == nil ? "Default voice" : "Voice", symbol: "waveform", detail: Voice.all.first { $0.id == (bookID.flatMap { store.book($0)?.voiceID } ?? store.defaultVoice) }?.name ?? "Bella")
+            }
+            if bookID != nil {
+                NavigationLink { PlaybackSpeedView() } label: { SettingsRow("Speed", symbol: "speedometer", detail: "0.5× to 5.0×") }
+                NavigationLink { SleepTimerSettingsView() } label: { SettingsRow("Sleep timer", symbol: "moon") }
+            }
+            NavigationLink { SoundscapeSettingsView() } label: { SettingsRow("Background sound", symbol: "waveform.path", detail: store.soundscape.title) }
+        }
+    }
+}
+
+struct SettingsRow: View {
+    let title: String
+    let symbol: String
+    var detail: String? = nil
+    init(_ title: String, symbol: String, detail: String? = nil) { self.title = title; self.symbol = symbol; self.detail = detail }
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol).font(.body).frame(width: 26).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).foregroundStyle(.primary)
+                if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            }
+        }.frame(minHeight: 44).contentShape(Rectangle())
+    }
+}
+
+struct ReadingOptionsView: View {
     @Environment(\.dismiss) private var dismiss
+    var bookID: UUID? = nil
+    var body: some View {
+        Form { ReadingSettingsSections(bookID: bookID) }
+            .navigationTitle("Reader settings")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+    }
+}
+
+struct TypographySettingsView: View {
+    @EnvironmentObject var store: ReaderStore
     @ViewState private var fontImport = false
-    @ViewState private var newTheme = false
-    @ViewState private var ambience = false
     private var fonts: [String] { ReaderFonts.builtins + store.importedFonts.filter { !ReaderFonts.builtins.contains($0) } }
     var body: some View {
         Form {
-            Section("Typeface") {
-                Picker("Font", selection: $store.appearance.fontName) { ForEach(fonts, id: \.self) { Text($0).tag($0) } }
+            Section("Text") {
+                Picker("Font", selection: $store.appearance.fontName) { ForEach(fonts, id: \.self) { Text(ReaderFonts.displayName($0)).tag($0) } }
                 Button("Import a font", systemImage: "textformat") { fontImport = true }
-                adjustment("Text size", value: $store.appearance.fontSize, range: 10...42, step: 0.5, suffix: " pt")
+                ReaderAdjustment("Text size", value: $store.appearance.fontSize, range: 10...42, step: 0.5, suffix: " pt")
+                Picker("Alignment", selection: $store.appearance.alignment) { ForEach(ReadingAlignment.allCases) { Text($0.title).tag($0) } }
+            }
+            Section("Spacing") {
+                ReaderAdjustment("Line height", value: $store.appearance.lineHeight, range: 1...2.2, step: 0.05, suffix: "×")
+                ReaderAdjustment("Paragraphs", value: $store.appearance.paragraphSpacing, range: 0...48, step: 1, suffix: " pt")
+                ReaderAdjustment("Letters", value: $store.appearance.letterSpacing, range: -0.5...3, step: 0.1, suffix: " pt")
             }
             Section("Page layout") {
-                Picker("Alignment", selection: $store.appearance.alignment) {
-                    ForEach(ReadingAlignment.allCases) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented)
-                adjustment("Line height", value: $store.appearance.lineHeight, range: 1...2.2, step: 0.05, suffix: "×")
-                adjustment("Paragraph spacing", value: $store.appearance.paragraphSpacing, range: 0...48, step: 1, suffix: " pt")
-                adjustment("Letter spacing", value: $store.appearance.letterSpacing, range: -0.5...3, step: 0.1, suffix: " pt")
-                adjustment("Side margins", value: $store.appearance.margins, range: 8...64, step: 1, suffix: " pt")
-                adjustment("First-line indent", value: $store.appearance.paragraphIndent, range: 0...48, step: 1, suffix: " pt")
+                ReaderAdjustment("Side margins", value: $store.appearance.margins, range: 8...64, step: 1, suffix: " pt")
+                ReaderAdjustment("First-line indent", value: $store.appearance.paragraphIndent, range: 0...48, step: 1, suffix: " pt")
                 Toggle("Hyphenation", isOn: $store.appearance.hyphenation)
             }
-            Section("Theme") {
-                Picker("Reading theme", selection: Binding(get: { store.theme }, set: { store.selectTheme($0) })) {
-                    Text("System").tag("System")
-                    ForEach(ReaderTheme.builtins + store.customThemes) { Text($0.name).tag($0.id) }
-                }
-                Button("Create a theme", systemImage: "paintpalette") { newTheme = true }
-                if store.customThemes.contains(where: { $0.id == store.theme }) {
-                    Button("Delete selected theme", role: .destructive) {
-                        store.customThemes.removeAll { $0.id == store.theme }; store.selectTheme("System")
-                    }
-                }
-            }
-            Section("Follow narration") {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack { Text("Focus line height"); Spacer(); Text("\(Int(store.appearance.focusHeight * 100))% from top").foregroundStyle(.secondary).monospacedDigit() }
-                    Slider(value: $store.appearance.focusHeight, in: 0.2...0.8, step: 0.05)
-                }
-                Toggle("Highlight spoken word", isOn: $store.highlightWords)
-                ColorPicker("Word highlight", selection: Binding(get: { store.highlightColor }, set: { store.setHighlightColor($0) }), supportsOpacity: false)
-                Toggle("Keep screen awake", isOn: $store.keepAwake)
-            }
-            Section {
-                Button("Soundscapes", systemImage: "waveform.path") { ambience = true }
-                Label("Tap to pause or resume", systemImage: "hand.tap")
-                Label("Swipe right to replay the paragraph", systemImage: "arrow.uturn.backward")
-                Text("Swipe replay works while listening. Long-press a paragraph for bookmarks and Read from here.").font(.caption).foregroundStyle(.secondary)
-            }
-            Section { Button("Reset text layout") { let theme = store.theme; store.appearance = ReaderAppearance(); store.appearance.themeID = theme } }
+            Section { Button("Reset text & layout") { let theme = store.theme; let focus = store.appearance.focusHeight; store.appearance = ReaderAppearance(); store.appearance.themeID = theme; store.appearance.focusHeight = focus } }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { ReadingStylePreview().padding(.horizontal, 16).padding(.vertical, 10).background(.bar) }
-        .navigationTitle("Reading options")
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .safeAreaInset(edge: .top, spacing: 0) { ReadingStylePreview().padding(.horizontal, 16).padding(.vertical, 8).background(.bar) }
+        .navigationTitle("Text & layout")
         .fileImporter(isPresented: $fontImport, allowedContentTypes: [UTType(filenameExtension: "ttf") ?? .data, UTType(filenameExtension: "otf") ?? .data, UTType(filenameExtension: "ttc") ?? .data]) { result in
             switch result { case .success(let url): store.importFont(url); case .failure(let error): store.error = error.localizedDescription }
         }
-        .sheet(isPresented: $newTheme) { ThemeEditorView() }
-        .sheet(isPresented: $ambience) { SoundscapeView() }
-        .alert("Reading options", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) { Button("OK") { store.error = nil } } message: { Text(store.error ?? "") }
+        .alert("Font import", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) { Button("OK") { store.error = nil } } message: { Text(store.error ?? "") }
     }
-    private func adjustment(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, suffix: String) -> some View {
+}
+
+struct ReaderAdjustment: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let suffix: String
+    init(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, suffix: String) {
+        self.title = title; _value = value; self.range = range; self.step = step; self.suffix = suffix
+    }
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack { Text(title); Spacer(); Text(String(format: "%g", value.wrappedValue) + suffix).monospacedDigit().foregroundStyle(.secondary) }
-            Slider(value: value, in: range, step: step).accessibilityLabel(title)
-        }.padding(.vertical, 3)
+            HStack { Text(title); Spacer(); Text(String(format: "%g", value) + suffix).monospacedDigit().foregroundStyle(.secondary) }
+            Slider(value: $value, in: range, step: step).accessibilityLabel(title)
+        }.padding(.vertical, 6)
+    }
+}
+
+struct PageAppearanceSettingsView: View {
+    @EnvironmentObject var store: ReaderStore
+    @ViewState private var newTheme = false
+    var body: some View {
+        Form {
+            Section("Page theme") {
+                themeRow("System", id: "System", background: .primary.opacity(0.08), foreground: .primary)
+                ForEach(ReaderTheme.builtins + store.customThemes) { theme in
+                    themeRow(theme.name, id: theme.id, background: Color(readerHex: theme.background), foreground: Color(readerHex: theme.text))
+                }
+                Button("Create a theme", systemImage: "plus") { newTheme = true }
+                if store.customThemes.contains(where: { $0.id == store.theme }) {
+                    Button("Delete selected theme", role: .destructive) { store.customThemes.removeAll { $0.id == store.theme }; store.selectTheme("System") }
+                }
+            }
+            Section("Spoken word") {
+                Toggle("Highlight spoken word", isOn: $store.highlightWords)
+                ColorPicker("Highlight color", selection: Binding(get: { store.highlightColor }, set: { store.setHighlightColor($0) }), supportsOpacity: false)
+                Text("Listen to a story.").font(.title3).padding(10).background(store.highlightColor.opacity(0.48), in: RoundedRectangle(cornerRadius: 6))
+            }
+        }.navigationTitle("Appearance").sheet(isPresented: $newTheme) { ThemeEditorView() }
+    }
+    private func themeRow(_ title: String, id: String, background: Color, foreground: Color) -> some View {
+        Button { store.selectTheme(id) } label: {
+            HStack(spacing: 14) {
+                Text("Aa").font(.system(size: 18, design: .serif)).foregroundStyle(foreground).frame(width: 44, height: 44).background(background, in: RoundedRectangle(cornerRadius: 10))
+                Text(title).foregroundStyle(.primary)
+                Spacer()
+                if store.theme == id { Image(systemName: "checkmark").fontWeight(.semibold) }
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(store.theme == id ? .isSelected : [])
+    }
+}
+
+struct FocusSettingsView: View {
+    @EnvironmentObject var store: ReaderStore
+    var body: some View {
+        Form {
+            Section("Follow position") {
+                GeometryReader { frame in
+                    ZStack(alignment: .top) {
+                        RoundedRectangle(cornerRadius: 16).fill(.quaternary.opacity(0.4))
+                        VStack(spacing: 12) { ForEach(0..<7) { _ in Capsule().fill(.secondary.opacity(0.2)).frame(height: 3) } }.padding(20)
+                        Capsule().fill(store.highlightColor).frame(height: 6).padding(.horizontal, 16).offset(y: frame.size.height * store.appearance.focusHeight - 3)
+                    }
+                }.frame(height: 145).accessibilityHidden(true)
+                ReaderAdjustment("Line position", value: Binding(get: { store.appearance.focusHeight * 100 }, set: { store.appearance.focusHeight = $0 / 100 }), range: 20...80, step: 5, suffix: "% from top")
+                Text("The spoken line follows this position. Manual scrolling is locked while listening.").font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("Screen") { Toggle("Keep screen awake", isOn: $store.keepAwake) }
+            Section("Reading gestures") {
+                SettingsRow("Tap", symbol: "hand.tap", detail: "Pause or resume")
+                SettingsRow("Swipe right on the left half", symbol: "arrow.uturn.backward", detail: "Replay the current paragraph")
+                SettingsRow("Two quick swipes", symbol: "backward.end", detail: "Go to the previous paragraph")
+            }
+            Section { Text("Swipe gestures work while listening. Pause to scroll freely. Long-press text to bookmark or read from that paragraph.").font(.footnote).foregroundStyle(.secondary) }
+        }.navigationTitle("Focus & gestures")
     }
 }
 
@@ -79,7 +166,7 @@ struct ReadingStylePreview: View {
     private let sample = "A quiet page, a little time. The story opens here, in a voice and a typeface that feel your own.\n\nEvery small adjustment makes room for the way you like to read."
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack { Text("LIVE PREVIEW").font(.caption2.weight(.medium)).tracking(1); Spacer(); Text(store.appearance.fontName).font(.caption2).lineLimit(1) }.foregroundStyle(store.pageText.opacity(0.6))
+            HStack { Text("LIVE PREVIEW").font(.caption2.weight(.medium)).tracking(1); Spacer(); Text(ReaderFonts.displayName(store.appearance.fontName)).font(.caption2).lineLimit(1) }.foregroundStyle(store.pageText.opacity(0.6))
             ScrollView {
                 #if os(iOS)
                 VStack(alignment: .leading, spacing: store.appearance.paragraphSpacing) {

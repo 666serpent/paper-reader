@@ -23,6 +23,13 @@ https://github.com/Jud/swift-bart-g2p
 Apache License 2.0. Full license: Vendor/BARTG2P-LICENSE.
 Source commit: 1ed781e05fba7b4042212aecb6124a3aab83ce45
 
+Sonic speech tempo library by Bill Cox
+https://github.com/waywardgeek/sonic
+Source commit: b93885dcb70aae50c6f76b0fe4e0868f029a077e
+Copyright 2010, 2011 Bill Cox. Apache License 2.0.
+Unmodified sonic.c and sonic.h; Paper adds a Swift scheduling wrapper.
+Full license: the Apache 2.0 license reproduced below.
+
 ZIPFoundation by Thomas Zoesch
 https://github.com/weichsel/ZIPFoundation
 Version 0.9.20, commit 22787ffb59de99e5dc1fbfe80b19c97a904ad48d.

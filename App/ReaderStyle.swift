@@ -47,4 +47,7 @@ extension Color {
         return descriptors.compactMap { CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as? String }
     }
     static let builtins = ["System Serif", "System Sans", "System Rounded", "Georgia", "Palatino-Roman", "Baskerville", "Charter-Roman", "TimesNewRomanPSMT"]
+    static func displayName(_ name: String) -> String {
+        ["Palatino-Roman": "Palatino", "Charter-Roman": "Charter", "TimesNewRomanPSMT": "Times New Roman"][name] ?? name
+    }
 }
