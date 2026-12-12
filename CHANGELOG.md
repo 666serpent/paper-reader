@@ -7,6 +7,7 @@
 - Moved spoken-word highlighting into a native Core Animation layer driven by the existing display link. Word changes no longer publish whole-reader SwiftUI updates or mutate text storage. Cached the current visual line between frame callbacks.
 - Stopped publishing hidden buffer counts and playback estimates. Pausing refreshes the visible estimate, while saved pace calibration and audio timing continue normally.
 - Expanded debug frame diagnostics to report observed cadence, longest callback interval and callback work time. Actual device smoothness remains pending review.
+- Installed the signed update on the personal iPhone 14 Pro; Device Hub confirmed Paper 0.5.2 (12).
 
 ## 0.5.1 (11) — 2026-12-12
 
