@@ -64,6 +64,7 @@ struct ReaderView: View {
         .task { player.load(bookID); updateAwake() }
         .onChange(of: store.keepAwake) { _, _ in updateAwake() }
         .onDisappear {
+            player.saveReadingPlace()
             player.flushListening()
             store.flush()
             #if os(iOS)
@@ -108,17 +109,6 @@ struct ReaderView: View {
                                         }.allowsHitTesting(false).accessibilityHidden(true)
                                     }
                                 }
-                                .background(alignment: .topLeading) {
-                                    #if os(iOS)
-                                    if let focus = focusedLine, focus.blockID == block.id {
-                                        let progress = min(1, max(0, ((player.activeCharacterPosition ?? Double(focus.line.characters.location)) - Double(focus.line.characters.location)) / Double(max(1, focus.line.characters.length))))
-                                        ReadingScrollFollower(targetY: focus.line.rect.minY + focus.line.rect.height * progress,
-                                                              focusHeight: store.appearance.focusHeight,
-                                                              enabled: player.playing, reduceMotion: reduceMotion)
-                                            .frame(width: 1, height: 1).allowsHitTesting(false)
-                                    }
-                                    #endif
-                                }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 4)
                                 .contentShape(Rectangle())
@@ -150,7 +140,7 @@ struct ReaderView: View {
             // The floating controls own this area. A tap in their margins must
             // never fall through and accidentally start/hide the player.
             guard player.playing || location.y < height - controlsHeight else { return }
-            player.toggle()
+            if player.playing { player.pause() }
         }
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
             guard player.playing, value.startLocation.x < width * 0.5,
@@ -188,7 +178,14 @@ struct ReaderView: View {
                           appearance: store.appearance, textColor: store.pageText, heading: block.kind == .heading,
                           highlight: store.highlightWords && player.activeBlockID == block.id ? player.activeWordRange : nil,
                           highlightColor: store.highlightColor.opacity(0.48),
-                          focusCharacter: focusCharacter(in: block)) { line in
+                          focusCharacter: focusCharacter(in: block),
+                          onWordTap: { word in
+                              if player.playing { player.pause(); return }
+                              if let word { player.readWord(in: block.id, at: word.location) }
+                          },
+                          followCharacter: { player.readingCharacterPosition(in: block.id) },
+                          following: player.playing && player.activeBlockID == block.id,
+                          reduceMotion: reduceMotion) { line in
             guard player.activeBlockID == block.id else { return }
             let focus = FocusedReadingLine(blockID: block.id, line: line)
             if focusedLine != focus { focusedLine = focus }

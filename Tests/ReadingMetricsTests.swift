@@ -2,6 +2,21 @@ import XCTest
 import ReaderCore
 
 final class ReadingMetricsTests: XCTestCase {
+    func testResumeTimestampPersistsAndOldLibrariesRemainReadable() throws {
+        var book = sample()
+        book.position = ReadingPosition(chapter: 0, segment: 1)
+        book.resumeSourceSeconds = 1.234
+        let encoded = try JSONEncoder().encode(book)
+        let restored = try JSONDecoder().decode(Book.self, from: encoded)
+        XCTAssertEqual(restored.position, book.position)
+        XCTAssertEqual(restored.resumeSourceSeconds, 1.234)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        old.removeValue(forKey: "resumeSourceSeconds")
+        let legacy = try JSONDecoder().decode(Book.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertNil(legacy.resumeSourceSeconds)
+        XCTAssertEqual(legacy.position, book.position)
+    }
+
     private func sample() -> Book {
         Book(title: "Pace", chapters: [Chapter(title: "One", blocks: [
             ReadingBlock(text: "One two three four five. Six seven eight nine ten."),

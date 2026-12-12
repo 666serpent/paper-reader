@@ -38,6 +38,9 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
     public var importedAt = Date()
     public var lastOpened: Date?
     public var position = ReadingPosition()
+    /// Offset in the current sentence's original audio. Optional for libraries
+    /// saved by earlier versions, which resume at the sentence beginning.
+    public var resumeSourceSeconds: Double?
     public var voiceID = "af_bella"
     public var speed: Float = 1
     public var bookmarks: [ReadingPosition] = []

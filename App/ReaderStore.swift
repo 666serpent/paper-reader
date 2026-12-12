@@ -173,7 +173,7 @@ actor LibraryWriter {
                 ReadingBlock(kind: .heading, text: "A quieter kind of reading"),
                 ReadingBlock(text: "Some books ask to be read. Others ask to be heard. Paper gives you room for both."),
                 ReadingBlock(text: "Tap play to hear Bella, one of the Kokoro voices included with your library. Every sentence is generated here on your device. Your books stay with you, even in airplane mode."),
-                ReadingBlock(text: "Tap the page to pause or resume. Swipe right while listening to replay the current paragraph, or long-press a paragraph to read from there. You can change the pace or choose another voice. Close the screen and keep listening. Your place will be waiting when you return."),
+                ReadingBlock(text: "Tap the page while listening to pause. Play resumes your saved place, or tap a word while paused to start reading there. Swipe right from the left half to replay the current paragraph; two quick swipes go to the previous one. You can change the pace or choose another voice. Close the screen and keep listening. Your place will be waiting when you return."),
                 ReadingBlock(text: "Add an EPUB, PDF, or text file from the plus button in your library. You can also paste your own text. Illustrations in EPUB books stay alongside their paragraphs."),
                 ReadingBlock(text: "There is no account to create and no subscription to unlock. Just a book, a voice, and a little time.")
             ]),

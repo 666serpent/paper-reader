@@ -4,6 +4,21 @@ import AudioToolbox
 @testable import ReaderCore
 
 final class NarrationAudioTests: XCTestCase {
+    func testResumeExcerptCutsAtTheOriginalAudioTimestampWithoutChangingSource() throws {
+        try MainActor.assumeIsolated {
+            let pcm = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 48_000)!
+            pcm.frameLength = 48_000
+            for index in 0..<48_000 { pcm.floatChannelData![0][index] = Float(index) / 48_000 }
+            let cut = SpeechAudioExcerpt.cut(pcm, from: 0.25)
+            XCTAssertEqual(cut.offset, 0.25, accuracy: 1 / 24_000)
+            XCTAssertEqual(cut.buffer.frameLength, 42_000)
+            XCTAssertEqual(cut.buffer.floatChannelData![0][0], pcm.floatChannelData![0][6_000])
+            XCTAssertEqual(pcm.frameLength, 48_000)
+            XCTAssertEqual(SpeechAudioExcerpt.cut(pcm, from: .nan).buffer.frameLength, 48_000)
+            XCTAssertEqual(SpeechAudioExcerpt.cut(pcm, from: 1000).buffer.frameLength, 1)
+        }
+    }
+
     func testBackgroundTempoAcceptsOnlyTheLatestSpeedAndCompletesOnce() async throws {
         var description = AudioComponentDescription(componentType: kAudioUnitType_Mixer, componentSubType: kAudioUnitSubType_MultiChannelMixer, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
         guard AudioComponentFindNext(nil, &description) != nil else { throw XCTSkip("Run the native ReaderAudioTests scheme for audio-unit checks.") }

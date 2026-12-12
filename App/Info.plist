@@ -67,5 +67,7 @@
 	</array>
 	<key>UISupportsDocumentBrowser</key>
 	<false/>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 </dict>
 </plist>

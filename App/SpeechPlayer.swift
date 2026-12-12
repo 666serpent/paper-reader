@@ -9,6 +9,16 @@ struct RenderedSpeech: @unchecked Sendable {
     // Ownership transfers after rendering; scheduled PCM is never mutated.
     let buffer: AVAudioPCMBuffer
     let words: [WordTiming]
+    var sourceOffset: Double = 0
+    func excerpt(from seconds: Double, firstCharacter: Int? = nil) -> RenderedSpeech {
+        let slice = SpeechAudioExcerpt.cut(buffer, from: seconds)
+        let remaining = words.filter { word in
+            word.end > slice.offset && firstCharacter.map { word.location >= $0 } != false
+        }.map {
+            WordTiming(location: $0.location, length: $0.length, start: max(0, $0.start - slice.offset), end: max(0, $0.end - slice.offset))
+        }
+        return RenderedSpeech(buffer: slice.buffer, words: remaining, sourceOffset: sourceOffset + slice.offset)
+    }
     var duration: Double { Double(buffer.frameLength) / 24_000 }
 }
 
@@ -126,6 +136,8 @@ actor SpeechWorker {
     }
     private var prepared: [Prepared] = []
     private var scheduled: [Scheduled] = []
+    private var pendingStartCharacter: Int?
+    private var pendingSourceOffset: Double = 0
     private var renderCursor: ReadingPosition?
     private var nextFrame: Int64 = 0
     private var nodeStarted = false
@@ -205,6 +217,7 @@ actor SpeechWorker {
         guard bookID != id || previewing != nil, let book = store?.book(id) else { return }
         stop(); bookID = id; position = book.position
         position = validPosition(position) ?? ReadingPosition()
+        pendingSourceOffset = max(0, book.resumeSourceSeconds ?? 0)
         renderCursor = validPosition(position)
         prepareMetrics()
         audio.rate = speed
@@ -240,6 +253,7 @@ actor SpeechWorker {
         fillBuffer(); refreshReadingEstimate(); updateNowPlaying()
     }
     func pause() {
+        tick()
         ambiencePreviewing = false; ambiencePreviewTask?.cancel()
         if previewing != nil { stop(); return }
         countListening(through: audio.sampleTime)
@@ -251,6 +265,8 @@ actor SpeechWorker {
         fillBuffer()
     }
     func stop() {
+        tick()
+        savePosition()
         countListening(through: audio.sampleTime)
         flushListening()
         ambiencePreviewing = false; ambiencePreviewTask?.cancel()
@@ -258,7 +274,8 @@ actor SpeechWorker {
         playing = false; generating = false; previewing = nil
         audio.stop(); stopClock(); prepared.removeAll(); scheduled.removeAll()
         nodeStarted = false; nextFrame = 0; lastSample = 0; countedFrame = 0; renderCursor = nil
-        activeWordRange = nil; activeCharacterPosition = nil; bufferedSeconds = 0; savePosition(); updateNowPlaying()
+        pendingStartCharacter = nil; pendingSourceOffset = 0
+        activeWordRange = nil; activeCharacterPosition = nil; bufferedSeconds = 0; updateNowPlaying()
         refreshReadingEstimate()
     }
     func seek(chapter: Int, segment: Int, autoplay: Bool? = nil) {
@@ -272,6 +289,36 @@ actor SpeechWorker {
         guard let index = segments.firstIndex(where: { $0.blockID == id }) else { return }
         seek(chapter: position.chapter, segment: index, autoplay: true)
     }
+    func readWord(in blockID: UUID, at character: Int) {
+        guard !playing, let index = segments.firstIndex(where: { $0.blockID == blockID && NSLocationInRange(character, $0.textRange) }) else { return }
+        let target = segments[index]
+        stop(); position = ReadingPosition(chapter: position.chapter, segment: index)
+        pendingStartCharacter = character - target.textRange.location
+        activeCharacterPosition = Double(character)
+        renderCursor = validPosition(position)
+        if let id = bookID { store?.update(id) { $0.finished = false } }
+        savePosition(); fillBuffer(); play()
+    }
+    /// Queried directly by the display link, without publishing whole-reader
+    /// SwiftUI updates at the display's refresh rate.
+    func readingCharacterPosition(in blockID: UUID) -> Double? {
+        let frame = audio.sampleTime
+        guard playing, nodeStarted, let item = scheduled.first(where: { frame >= $0.start && frame < $0.end }) else {
+            return activeBlockID == blockID ? activeCharacterPosition : nil
+        }
+        let all = segments(in: item.item.position.chapter)
+        guard all.indices.contains(item.item.position.segment) else { return nil }
+        let segment = all[item.item.position.segment]
+        guard segment.blockID == blockID else { return nil }
+        let seconds = Double(max(0, frame - item.start)) / 24_000
+        guard let word = item.item.speech.words.last(where: { $0.start <= seconds }) else {
+            return Double(segment.textRange.location + (item.item.speech.words.first?.location ?? 0))
+        }
+        let progress = min(1, max(0, (seconds - word.start) / max(0.01, word.end - word.start)))
+        return Double(segment.textRange.location + word.location) + Double(word.length) * progress
+    }
+    func saveReadingPlace() { tick(); savePosition() }
+
     func replayParagraph(previous: Bool = false) {
         guard playing, previewing == nil,
               let start = metrics?.paragraphStart(at: position, previous: previous) else { return }
@@ -307,8 +354,8 @@ actor SpeechWorker {
         refreshReadingEstimate()
     }
     private var elapsedSourceSeconds: Double {
-        guard let current = scheduled.first(where: { $0.item.position == position }) else { return 0 }
-        return min(current.item.speech.duration, Double(max(0, lastSample - current.start)) / 24_000)
+        guard let current = scheduled.first(where: { $0.item.position == position }) else { return pendingSourceOffset }
+        return current.item.speech.sourceOffset + min(current.item.speech.duration, Double(max(0, lastSample - current.start)) / 24_000)
     }
     private func refreshReadingEstimate() {
         guard let metrics, let book else { return }
@@ -355,9 +402,29 @@ actor SpeechWorker {
                     if remainingSourceSeconds >= target || prepared.count + scheduled.count >= 48 { break }
                     let all = segments(in: cursor.chapter)
                     guard all.indices.contains(cursor.segment) else { renderCursor = successor(cursor); continue }
-                    let speech = try await worker.render(text: all[cursor.segment].text, voice: voice)
+                    let segment = all[cursor.segment]
+                    let full = try await worker.render(text: segment.text, voice: voice)
                     guard session == token, !Task.isCancelled else { return }
-                    recordDuration(speech, at: cursor, voice: voice)
+                    recordDuration(full, at: cursor, voice: voice)
+                    var speech = full
+                    if cursor == position {
+                        if let character = pendingStartCharacter {
+                            if let word = full.words.first(where: { NSLocationInRange(character, $0.range) || $0.location >= character }) {
+                                speech = full.excerpt(from: max(0, word.start - 0.008), firstCharacter: word.location)
+                            } else {
+                                // If alignment is unavailable, speak the exact
+                                // text suffix rather than guessing an audio cut.
+                                let suffix = (segment.text as NSString).substring(from: character)
+                                let tail = try await worker.render(text: suffix, voice: voice)
+                                guard session == token, !Task.isCancelled else { return }
+                                let offset = full.duration * Double(character) / Double(max(1, (segment.text as NSString).length))
+                                speech = RenderedSpeech(buffer: tail.buffer, words: tail.words.map { WordTiming(location: $0.location + character, length: $0.length, start: $0.start, end: $0.end) }, sourceOffset: offset)
+                            }
+                        } else if pendingSourceOffset > 0 {
+                            speech = full.excerpt(from: pendingSourceOffset)
+                        }
+                        pendingStartCharacter = nil; pendingSourceOffset = speech.sourceOffset
+                    }
                     prepared.append(Prepared(position: cursor, speech: speech))
                     renderCursor = successor(cursor)
                     if nodeStarted { schedulePrepared() }
@@ -414,7 +481,7 @@ actor SpeechWorker {
     }
     private func changePosition(_ value: ReadingPosition) {
         guard position != value else { return }
-        position = value; activeWordRange = nil; savePosition(); updateNowPlaying()
+        position = value; activeWordRange = nil; activeCharacterPosition = nil; pendingSourceOffset = 0; savePosition(); updateNowPlaying()
         refreshReadingEstimate()
     }
     private func startClock() {
@@ -436,10 +503,9 @@ actor SpeechWorker {
             let word = item.item.speech.words.last { $0.start <= seconds }
             let segment = segments(in: item.item.position.chapter)[item.item.position.segment]
             let range = word.map { NSRange(location: segment.textRange.location + $0.location, length: $0.length) }
-            if activeWordRange != range { activeWordRange = range }
-            if let word {
-                let progress = min(1, max(0, (seconds - word.start) / max(0.01, word.end - word.start)))
-                activeCharacterPosition = Double(segment.textRange.location + word.location) + Double(word.length) * progress
+            if activeWordRange != range {
+                activeWordRange = range
+                activeCharacterPosition = range.map { Double($0.location) }
             }
         }
         refreshBufferCount()
@@ -468,7 +534,8 @@ actor SpeechWorker {
     }
     private func savePosition() {
         guard let id = bookID, previewing == nil else { return }
-        let pos = position; store?.update(id) { $0.position = pos }
+        let pos = position; let offset = elapsedSourceSeconds
+        store?.update(id) { $0.position = pos; $0.resumeSourceSeconds = offset }
     }
     private func updateNowPlaying() {
         #if os(iOS)

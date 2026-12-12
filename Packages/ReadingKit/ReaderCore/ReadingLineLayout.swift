@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 #if canImport(UIKit)
 import UIKit
 #else
@@ -50,5 +51,27 @@ public struct ReadingTextLine: Equatable {
         let rect = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &glyphs)
         let characters = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         return ReadingTextLine(characters: characters, rect: rect)
+    }
+    /// TextKit hit-testing follows actual glyphs, including custom fonts,
+    /// justification, wrapped lines and UTF-16 offsets used by speech timings.
+    public func word(at point: CGPoint) -> NSRange? {
+        guard storage.length > 0, width > 0, point.x >= 0, point.x < width, point.y >= 0 else { return nil }
+        manager.ensureLayout(for: container)
+        let glyph = manager.glyphIndex(for: point, in: container, fractionOfDistanceThroughGlyph: nil)
+        guard glyph < manager.numberOfGlyphs else { return nil }
+        let rect = manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+        guard rect.contains(point) else { return nil }
+        let character = manager.characterIndexForGlyph(at: glyph)
+        let text = storage.string
+        let tokenizer = NLTokenizer(unit: .word); tokenizer.string = text
+        var result: NSRange?
+        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+            let source = NSRange(range, in: text)
+            if NSLocationInRange(character, source), text[range].contains(where: { $0.isLetter || $0.isNumber }) {
+                result = source; return false
+            }
+            return source.location <= character
+        }
+        return result
     }
 }

@@ -152,11 +152,12 @@ struct FocusSettingsView: View {
             }
             Section("Screen") { Toggle("Keep screen awake", isOn: $store.keepAwake) }
             Section("Reading gestures") {
-                SettingsRow("Tap", symbol: "hand.tap", detail: "Pause or resume")
+                SettingsRow("Tap while listening", symbol: "hand.tap", detail: "Pause")
+                SettingsRow("Tap a word while paused", symbol: "text.cursor", detail: "Read from that word")
                 SettingsRow("Swipe right on the left half", symbol: "arrow.uturn.backward", detail: "Replay the current paragraph")
                 SettingsRow("Two quick swipes", symbol: "backward.end", detail: "Go to the previous paragraph")
             }
-            Section { Text("Swipe gestures work while listening. Pause to scroll freely. Long-press text to bookmark or read from that paragraph.").font(.footnote).foregroundStyle(.secondary) }
+            Section { Text("Play resumes your saved place. Pause to scroll freely or tap a word to start there. Swipe gestures work while listening. Long-press text to bookmark or read from that paragraph.").font(.footnote).foregroundStyle(.secondary) }
         }.navigationTitle("Focus & gestures")
     }
 }

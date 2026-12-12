@@ -21,7 +21,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                     #endif
                 }
                 .onOpenURL { url in Task { await store.importFile(url) } }
-                .onChange(of: scenePhase) { _, phase in if phase != .active { player.flushListening(); store.flush() } }
+                .onChange(of: scenePhase) { _, phase in if phase != .active { player.saveReadingPlace(); player.flushListening(); store.flush() } }
                 #if os(macOS)
                 .frame(minWidth: 430, minHeight: 760)
                 #endif

@@ -3,7 +3,37 @@ import SwiftUI
 import UIKit
 import ReaderCore
 
-struct NarratedParagraph: UIViewRepresentable {
+@MainActor struct NarratedParagraph: View {
+    let text: String
+    let fontSize: CGFloat
+    let appearance: ReaderAppearance
+    let textColor: Color
+    let heading: Bool
+    let highlight: NSRange?
+    let highlightColor: Color
+    let focusCharacter: Int?
+    var onWordTap: ((NSRange?) -> Void)? = nil
+    var followCharacter: (() -> Double?)? = nil
+    var following = false
+    var reduceMotion = false
+    let onLine: (ReadingTextLine) -> Void
+    @ViewState private var layout = ReadingLineLayout()
+    var body: some View {
+        ParagraphRenderer(readingLayout: layout, text: text, fontSize: fontSize, appearance: appearance, textColor: textColor, heading: heading,
+                          highlight: highlight, highlightColor: highlightColor, focusCharacter: focusCharacter, onLine: onLine)
+            .contentShape(Rectangle())
+            .highPriorityGesture(SpatialTapGesture().onEnded { value in onWordTap?(layout.word(at: value.location)) }, including: onWordTap == nil ? .none : .all)
+            .background(alignment: .topLeading) {
+                if following, let followCharacter {
+                    ReadingScrollFollower(layout: layout, character: followCharacter, focusHeight: appearance.focusHeight, reduceMotion: reduceMotion)
+                        .frame(width: 1, height: 1).allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+private struct ParagraphRenderer: UIViewRepresentable {
+    let readingLayout: ReadingLineLayout
     let text: String
     let fontSize: CGFloat
     let appearance: ReaderAppearance
@@ -14,7 +44,7 @@ struct NarratedParagraph: UIViewRepresentable {
     let focusCharacter: Int?
     let onLine: (ReadingTextLine) -> Void
 
-    func makeUIView(context: Context) -> NarratedTextView { NarratedTextView() }
+    func makeUIView(context: Context) -> NarratedTextView { NarratedTextView(layout: readingLayout) }
     func updateUIView(_ view: NarratedTextView, context: Context) {
         view.onLine = onLine
         view.configure(text: text, fontSize: fontSize, appearance: appearance, textColor: UIColor(textColor), heading: heading,
@@ -40,8 +70,7 @@ final class NarratedTextView: UITextView {
     private var markedRange: NSRange?
     private var markedColor: UIColor?
 
-    init() {
-        let layout = ReadingLineLayout()
+    init(layout: ReadingLineLayout) {
         readingLayout = layout
         super.init(frame: .zero, textContainer: layout.container)
         backgroundColor = .clear

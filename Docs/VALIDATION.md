@@ -1,8 +1,19 @@
-# Validation — 0.5.0 (10)
+# Validation — 0.5.1 (11)
 
-Checked locally on 2026-12-12 with Xcode 27.2 and macOS 27.2.1. The iPhone was not used for this update; no simulator runtime was downloaded.
+Checked locally on 2026-12-12 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded; this update has not been installed on the iPhone.
 
-- **iPhone build:** signed Debug arm64 build 0.5.0 (10), generic device destination in native Xcode, succeeded. Code-signature verification passed, and the linked binary contains Sonic. A local signed IPA is prepared; this version has not been installed on the phone.
+- **iPhone build:** signed Debug arm64 version 0.5.1 (11), generic device destination in native Xcode, succeeded. Code-signature verification passed. The built Info.plist contains the iPhone ProMotion opt-in.
+- **Swift package suite:** 30 cases, 26 passed, 4 restricted audio-host skips, no failures.
+- **Native ReaderAudioTests:** 22 passed, no skips or failures. New checks cover Unicode/repeated-word glyph hit-testing, whitespace rejection, 60/120 Hz equivalent motion timing, Low Power Mode refresh preference, original PCM excerpt offsets and legacy/new resume persistence. Existing pitch/tempo, audio joins, speed-change and ambience regressions also passed.
+- **Word navigation:** a paused word tap resolves the source UTF-16 word range using the rendered TextKit layout, locates its sentence and model timestamp, and schedules a copy of the remaining cached PCM. Missing alignment falls back to synthesis of the exact source suffix. While playing, the same handler only pauses. Play resumes the paused player; library persistence now includes the source-audio offset within the sentence.
+- **Following:** the previous scroll path consumed character targets published at 30 Hz and capped its display link at 60 Hz. The new path samples the audio clock on each display callback, with frame-rate-independent easing and no per-frame SwiftUI publications. Steady motion requests 60 fps; larger catch-up movements can request the display maximum. Low Power Mode caps the request at 60 fps. iOS determines actual rates, as described in [Apple's ProMotion guidance](https://developer.apple.com/documentation/quartzcore/optimizing-iphone-and-ipad-apps-to-support-promotion-displays).
+- **Device review pending:** the physical feel of word taps, touch-versus-swipe recognition, resume at different speeds and actual display cadence/thermal behavior. No device FPS measurement or subjective smoothness result is claimed. The debug playback scheme logs observed display callbacks once per second while following.
+
+## Player/settings update — 0.5.0 (10)
+
+Checked locally on 2026-12-12 with Xcode 27.2 and macOS 27.2.1. The source checks below preceded installation; no simulator runtime was downloaded.
+
+- **iPhone build:** signed Debug arm64 build 0.5.0 (10), generic device destination in native Xcode, succeeded. Code-signature verification passed, and the linked binary contains Sonic. This version was subsequently installed through Device Hub; its app list confirmed Paper 0.5.0 (10). Physical touch and subjective audio review remain pending.
 - **Settings and controls:** shared native destinations for text/layout, appearance, focus/gestures and listening; reader transport and voice controls have larger rectangular hit regions and pressed feedback. Player-panel background taps are consumed, and the page gesture excludes the paused panel area. Physical hit testing, Dynamic Type and visual review on iPhone remain pending.
 - **Swift package suite:** 26 cases, 22 passed, 4 audio-host skips, no failures.
 - **Native ReaderAudioTests:** 18 passed, no skips or failures. Includes Sonic duration/pitch checks at 0.5×, 1×, 1.3×, 2×, 3× and 5×; exact original PCM at 1×; gap checks at sentence joins; independent ambience; a live 1×→3× change preserving source position; rapid background speed changes, stale-work cancellation and completion at EOF. These are signal/timing checks, not a subjective intelligibility score.
@@ -47,6 +58,6 @@ Previous development checks exercised real Kokoro synthesis with Bella, Heart an
 
 ## Next device review
 
-Check the feel of continuous following at different focus heights/speeds, custom font imports and justification, fullscreen status-bar behavior, tap/swipe gestures, ambience volume and interruptions, source/download flows, and extended screen-locked narration. These are pending device checks, not claims of completed iPhone validation. The included library screenshot predates 0.4.0 and is labeled accordingly.
+Check paused word taps and Play resume, touch-versus-swipe recognition, actual display cadence, the feel of continuous following at different focus heights/speeds, custom font imports and justification, fullscreen status-bar behavior, tap/swipe gestures, ambience volume and interruptions, source/download flows, and extended screen-locked narration. These are pending device checks, not claims of completed iPhone validation. The included library screenshot predates 0.4.0 and is labeled accordingly.
 
 GitHub Actions runs independently after publication. Local results do not imply that a remote run has completed.

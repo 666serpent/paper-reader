@@ -2,7 +2,7 @@
 
 A personal, native iPhone reader that reads your books aloud, entirely on the device. SwiftUI navigation, system tabs and Liquid Glass on iOS 26, with a quiet fullscreen reading surface. No bookstore tab, account or speech subscription.
 
-**Current version: 0.5.0 (10).** Paper was previously called Still. The display name changed; the existing installation's bundle identifier and storage locations are preserved so an update keeps its library.
+**Current version: 0.5.1 (11).** Paper was previously called Still. The display name changed; the existing installation's bundle identifier and storage locations are preserved so an update keeps its library.
 
 <p><img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="Paper: a folded sheet with a highlighted line on charcoal"></p>
 
@@ -12,8 +12,8 @@ A personal, native iPhone reader that reads your books aloud, entirely on the de
 - CPU-only Core ML synthesis with cached, scheduled audio buffers, lock-screen controls, sleep timer, bookmarks and per-book voice, speed and position.
 - iOS predictions are limited to 96 tokens to reduce decoder memory spikes on long sentences; the resulting audio and word timings stay on one playback timeline.
 - Playback from 0.5× to 5.0× in 0.1 steps. Sonic performs pitch-synchronous speech tempo processing off the UI thread; 1× bypasses processing, and speed changes reuse cached original audio while retaining the source position. Word highlighting follows model timing; it is an estimate, rather than a separate forced-alignment pass.
-- Tap to pause/resume. Swipe right from the left half of the reading area during playback to replay the current paragraph. Two such swipes within 0.8 seconds go to the previous paragraph. The replay gesture does nothing while paused.
-- Continuous scroll follows the spoken line at an adjustable vertical position. Manual scrolling is locked during playback and restored when paused. Playback hides the app controls, pace, time and progress; entering the reader hides the system status bar.
+- While paused, tap a word to begin reading from it. While listening, a page tap only pauses. Play resumes the saved source-audio position, including within a sentence after reopening the app. Swipe right from the left half of the reading area during playback to replay the current paragraph. Two such swipes within 0.8 seconds go to the previous paragraph. The replay gesture does nothing while paused.
+- Continuous scroll samples the audio clock on each display frame and follows the spoken line at an adjustable vertical position. Steady reading requests 60 fps; larger catch-up movements can request the ProMotion display maximum. iOS controls the actual refresh rate, and Low Power Mode limits the request to 60 fps. Manual scrolling is locked during playback and restored when paused. Playback hides the app controls, pace, time and progress; entering the reader hides the system status bar.
 - Shared reader/settings navigation groups Text & layout, Appearance, Focus & gestures and Listening. The paused reader uses larger transport buttons; its background cannot start playback through gaps in the panel.
 - Font sizes from 10–42 pt, built-in fonts or imported TTF/OTF/TTC files, justification, alignment, margins, line/paragraph/letter spacing, indent and hyphenation, with a live preview.
 - System, light, sepia, dark, black and custom reading themes, a neutral interface accent and an independent highlight color.
@@ -67,7 +67,7 @@ swift run ReaderSmoke .
 
 Generate local voice samples for listening comparison with `python3 Tools/compare-speech.py Bella-sample.wav /path/to/audio-review` after the speech smoke check. These files stay outside Git.
 
-Run the **ReaderAudioTests** scheme on **My Mac** with Product → Test for native offline audio-unit checks. A restricted command-line host can skip those two cases when Apple's audio units are unavailable. No iPhone simulator is required. Tests cover import/persistence, Unicode text ranges, actual line layout, playback joins at 0.5×/1×/1.3×/5×, independent ambience pitch, pace formulas, catalog parsing and settings round-trips.
+Run the **ReaderAudioTests** scheme on **My Mac** with Product → Test for native offline audio-unit checks. A restricted command-line host can skip those two cases when Apple's audio units are unavailable. No iPhone simulator is required. Tests cover import/persistence, Unicode word hit-testing, actual line layout, persisted intra-sentence resume, frame-rate-independent follow motion, playback joins at 0.5×/1×/1.3×/5×, independent ambience pitch, pace formulas, catalog parsing and settings round-trips.
 
 For a physical-device playback regression, choose **PlaybackSmoke** and your iPhone, then Run. This debug-only scheme copies the last-opened book into a separate test library and starts narration at its saved voice, speed and position. It reports memory samples and a result in Xcode's console. It does not persist test progress or listening time to the original library; the normal audio cache is shared. Return to **StillReader** for normal use.
 

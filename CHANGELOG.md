@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.5.1 (11) — 2026-12-12
+
+- Tap an actual word while paused to start narration at its model-aligned timestamp. Cached source audio is sliced without changing the saved original; if alignment is unavailable, the exact text suffix is synthesized.
+- While listening, text and page taps only pause. Play resumes the paused audio, and saved positions now retain the source-audio offset within a sentence across app launches. Older libraries remain readable.
+- Replaced 30 Hz published scroll targets with display-frame audio-clock sampling. Steady following requests 60 fps; larger catch-up movements can use the display maximum, with a 60 fps request ceiling in Low Power Mode. Added the iPhone ProMotion opt-in; actual refresh rate remains controlled by iOS.
+- Added Unicode/glyph hit-testing, PCM excerpt, resume persistence and 60/120 Hz motion regression checks. Updated the gesture guide and new-library welcome text.
+
 ## 0.5.0 (10) — 2026-12-12
 
 - Replaced spectral time-pitch processing with Sonic's speech-specific tempo processor for 0.5×–5× playback. Original audio is unchanged at 1×; speed changes reprocess unplayed cached PCM off the UI thread and retain the source position.
