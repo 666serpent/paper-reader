@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.5.3 (13) — 2026-12-12
+
+- The book title now opens Chapters and bookmarks, with a small chevron and an accessible button label.
+- Removed the redundant three-dot menu and the player's contents shortcut. Reader settings remain on the player's settings button; its chapter name is compact, noninteractive context.
+- Removed the repeated contents section heading and marked the current chapter with a checkmark.
+
 ## 0.5.2 (12) — 2026-12-12
 
 - Removed the playback mini-player above the main tabs, including its legacy fallback. Continue reading opens the book; playback controls remain inside the reader.

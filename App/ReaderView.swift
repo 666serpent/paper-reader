@@ -45,14 +45,15 @@ struct ReaderView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button { store.flush(); dismiss() } label: { Image(systemName: "chevron.down").accessibilityLabel("Close reader") } }
                 ToolbarItem(placement: .principal) {
-                    VStack(spacing: 3) { Text(book?.title ?? "Reader").font(.subheadline.weight(.semibold)).lineLimit(1); Text(book?.author ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1) }.frame(maxWidth: 240)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button("Contents & bookmarks", systemImage: "list.bullet") { contents = true }
-                        Button("Reader settings", systemImage: "slider.horizontal.3") { options = true }
-
-                    } label: { Image(systemName: "ellipsis").accessibilityLabel("Reader menu") }
+                    Button { contents = true } label: {
+                        VStack(spacing: 3) {
+                            HStack(spacing: 5) {
+                                Text(book?.title ?? "Reader").font(.subheadline.weight(.semibold)).lineLimit(1)
+                                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            }
+                            Text(book?.author ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }.frame(maxWidth: 240, minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Chapters and bookmarks, \(book?.title ?? "Reader")")
                 }
             }
             .foregroundStyle(store.pageText)
@@ -243,11 +244,9 @@ struct ReaderView: View {
     private var controls: some View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Button { contents = true } label: {
-                    Label(player.chapter?.title ?? "Contents", systemImage: "list.bullet")
-                        .font(.subheadline.weight(.medium)).lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                }.accessibilityLabel("Contents and bookmarks")
+                Text(player.chapter?.title ?? "Reading")
+                    .font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Text("\(Int((book?.progress ?? 0) * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
             ProgressView(value: Double(player.position.segment), total: Double(max(1, player.segments.count))).tint(.primary).allowsHitTesting(false)
@@ -292,10 +291,10 @@ struct ReaderView: View {
         NavigationStack {
             List {
                 if let book {
-                    Section("Contents") {
+                    Section {
                         ForEach(Array(book.chapters.enumerated()), id: \.element.id) { index, chapter in
                             Button { player.seek(chapter: index, segment: 0); contents = false } label: {
-                                HStack { Text(chapter.title).foregroundStyle(.primary); Spacer(); if index == player.position.chapter { Image(systemName: "speaker.wave.2.fill") } }
+                                HStack { Text(chapter.title).foregroundStyle(.primary); Spacer(); if index == player.position.chapter { Image(systemName: "checkmark") } }
                             }
                         }
                     }
@@ -312,7 +311,7 @@ struct ReaderView: View {
                         }
                     }
                 }
-            }.navigationTitle("Contents").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { contents = false } } }
+            }.navigationTitle("Chapters").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { contents = false } } }
         }
     }
 }

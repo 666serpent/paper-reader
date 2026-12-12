@@ -1,4 +1,13 @@
-# Validation — 0.5.2 (12)
+# Validation — 0.5.3 (13)
+
+Checked locally on 2026-12-12 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded; this update has not been installed on the iPhone.
+
+- **iPhone build:** signed Debug arm64 version 0.5.3 (13), generic iPhone destination in native Xcode, succeeded. Code-signature verification passed.
+- **Reader navigation:** the book-title button is the sole chapter/bookmark entry point. The duplicate overflow menu and player contents button were removed; settings remains on the player's settings button. The title has a 44-point minimum height and an explicit accessibility label. The chapter sheet retains bookmark navigation/deletion and marks the active chapter with a checkmark.
+- **Scope/checks:** this change only adjusts reader controls and labels; playback/following code is unchanged. Source review confirmed one action opening chapters and one action opening reader settings. No new unit tests were added for this UI-only change. The previous 0.5.2 package/native results are recorded below.
+- **Device review pending:** the title's touch target and the compact player layout on iPhone, including long titles and larger text sizes. No new physical-device visual result is claimed.
+
+## Maximum-refresh following — 0.5.2 (12)
 
 Checked locally on 2026-12-12 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded. The signed update was installed on the connected iPhone 14 Pro through Device Hub; its app list confirmed Paper 0.5.2 (12).
 
