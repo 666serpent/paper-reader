@@ -2,7 +2,7 @@
 
 A personal, native iPhone reader that reads your books aloud, entirely on the device. SwiftUI navigation, system tabs and Liquid Glass on iOS 26, with a quiet fullscreen reading surface. No bookstore tab, account or speech subscription.
 
-**Current version: 0.5.1 (11).** Paper was previously called Still. The display name changed; the existing installation's bundle identifier and storage locations are preserved so an update keeps its library.
+**Current version: 0.5.2 (12).** Paper was previously called Still. The display name changed; the existing installation's bundle identifier and storage locations are preserved so an update keeps its library.
 
 <p><img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="Paper: a folded sheet with a highlighted line on charcoal"></p>
 
@@ -13,8 +13,8 @@ A personal, native iPhone reader that reads your books aloud, entirely on the de
 - iOS predictions are limited to 96 tokens to reduce decoder memory spikes on long sentences; the resulting audio and word timings stay on one playback timeline.
 - Playback from 0.5× to 5.0× in 0.1 steps. Sonic performs pitch-synchronous speech tempo processing off the UI thread; 1× bypasses processing, and speed changes reuse cached original audio while retaining the source position. Word highlighting follows model timing; it is an estimate, rather than a separate forced-alignment pass.
 - While paused, tap a word to begin reading from it. While listening, a page tap only pauses. Play resumes the saved source-audio position, including within a sentence after reopening the app. Swipe right from the left half of the reading area during playback to replay the current paragraph. Two such swipes within 0.8 seconds go to the previous paragraph. The replay gesture does nothing while paused.
-- Continuous scroll samples the audio clock on each display frame and follows the spoken line at an adjustable vertical position. Steady reading requests 60 fps; larger catch-up movements can request the ProMotion display maximum. iOS controls the actual refresh rate, and Low Power Mode limits the request to 60 fps. Manual scrolling is locked during playback and restored when paused. Playback hides the app controls, pace, time and progress; entering the reader hides the system status bar.
-- Shared reader/settings navigation groups Text & layout, Appearance, Focus & gestures and Listening. The paused reader uses larger transport buttons; its background cannot start playback through gaps in the panel.
+- Continuous scroll samples the audio clock on each display frame and follows the spoken line at an adjustable vertical position. Following always requests the display maximum, including steady motion (120 Hz on an unrestricted iPhone 14 Pro). iOS controls actual refresh availability. Word highlighting is drawn natively without changing source text storage or publishing each word through SwiftUI; hidden estimates refresh when paused. Manual scrolling is locked during playback and restored when paused. Playback hides the app controls, pace, time and progress; entering the reader hides the system status bar.
+- Shared reader/settings navigation groups Text & layout, Appearance, Focus & gestures and Listening. Playback controls live inside the reader; there is no library/tab mini-player. The paused reader uses larger transport buttons; its background cannot start playback through gaps in the panel.
 - Font sizes from 10–42 pt, built-in fonts or imported TTF/OTF/TTC files, justification, alignment, margins, line/paragraph/letter spacing, indent and hyphenation, with a live preview.
 - System, light, sepia, dark, black and custom reading themes, a neutral interface accent and an independent highlight color.
 - Offline, procedural Fireplace, Rain, Storm, Winter Wind and Coast ambience. No sample downloads; one short loop is held in memory. Ambience keeps its own speed when narration changes.

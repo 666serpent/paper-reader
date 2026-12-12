@@ -34,10 +34,8 @@ final class ReadingLineLayoutTests: XCTestCase {
         }
         XCTAssertEqual(follow(rate: 60), follow(rate: 120), accuracy: 0.01)
         XCTAssertGreaterThan(follow(rate: 60), 99)
-        XCTAssertEqual(ReadingFollowMotion.preferredRate(distance: 10, displayMaximum: 120, lowPower: false), 60)
-        XCTAssertEqual(ReadingFollowMotion.preferredRate(distance: 200, displayMaximum: 120, lowPower: false), 120)
-        XCTAssertEqual(ReadingFollowMotion.preferredRate(distance: 200, displayMaximum: 120, lowPower: true), 60)
-        XCTAssertEqual(ReadingFollowMotion.preferredRate(distance: 200, displayMaximum: 60, lowPower: false), 60)
+        XCTAssertEqual(ReadingFollowMotion.preferredRate(displayMaximum: 120), 120)
+        XCTAssertEqual(ReadingFollowMotion.preferredRate(displayMaximum: 60), 60)
         XCTAssertEqual(ReadingFollowMotion.nextOffset(current: 0, target: 100, elapsed: 0.01, reduceMotion: true), 100)
     }
 

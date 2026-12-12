@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.5.2 (12) — 2026-12-12
+
+- Removed the playback mini-player above the main tabs, including its legacy fallback. Continue reading opens the book; playback controls remain inside the reader.
+- Autoscroll now requests the display maximum throughout playback, with minimum/maximum/preferred rates set equally. Removed the app's steady-motion 60 fps policy and Low Power Mode override; iOS still determines available rates.
+- Moved spoken-word highlighting into a native Core Animation layer driven by the existing display link. Word changes no longer publish whole-reader SwiftUI updates or mutate text storage. Cached the current visual line between frame callbacks.
+- Stopped publishing hidden buffer counts and playback estimates. Pausing refreshes the visible estimate, while saved pace calibration and audio timing continue normally.
+- Expanded debug frame diagnostics to report observed cadence, longest callback interval and callback work time. Actual device smoothness remains pending review.
+
 ## 0.5.1 (11) — 2026-12-12
 
 - Tap an actual word while paused to start narration at its model-aligned timestamp. Cached source audio is sliced without changing the saved original; if alignment is unavailable, the exact text suffix is synthesized.

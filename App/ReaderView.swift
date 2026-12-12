@@ -183,12 +183,15 @@ struct ReaderView: View {
                               if player.playing { player.pause(); return }
                               if let word { player.readWord(in: block.id, at: word.location) }
                           },
-                          followCharacter: { player.readingCharacterPosition(in: block.id) },
+                          followSample: { player.readingSample(in: block.id) },
                           following: player.playing && player.activeBlockID == block.id,
+                          highlightsFollowingWord: store.highlightWords,
                           reduceMotion: reduceMotion) { line in
+            #if !os(iOS)
             guard player.activeBlockID == block.id else { return }
             let focus = FocusedReadingLine(blockID: block.id, line: line)
             if focusedLine != focus { focusedLine = focus }
+            #endif
         }
         #else
         text(block)

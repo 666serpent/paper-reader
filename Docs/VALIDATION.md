@@ -1,4 +1,16 @@
-# Validation — 0.5.1 (11)
+# Validation — 0.5.2 (12)
+
+Checked locally on 2026-12-12 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded; this update has not been installed on the iPhone.
+
+- **iPhone build:** signed Debug arm64 version 0.5.2 (12), generic iPhone destination in native Xcode, succeeded. Code-signature verification passed and the ProMotion opt-in remains present.
+- **Swift package suite:** 30 cases, 26 passed, 4 restricted audio-host skips, no failures.
+- **Native ReaderAudioTests:** 22 passed, no skips or failures. Includes frame-rate-independent motion, maximum-rate selection, glyph hit-testing, persisted resume, audio excerpts and the existing audio timing/tempo checks.
+- **Main menu:** removed the tab accessory mini-player and legacy safe-area fallback. Library/Continue reading opens the book; in-reader transport remains available.
+- **Refresh policy:** every active display callback requests the screen maximum with equal minimum, maximum and preferred values, including steady movement. The previous app-imposed 60 fps and Low Power Mode policies are gone. Actual availability remains controlled by iOS, per [Apple's display-link documentation](https://developer.apple.com/documentation/quartzcore/cadisplaylink/preferredframeraterange).
+- **Playback UI work:** spoken-word range and character position are no longer published to the whole SwiftUI reader on iPhone. The existing display link samples both from one audio-clock snapshot, updates a native highlight layer without mutating text storage, and reuses the current line geometry. Hidden buffer counts are not published; visible estimates refresh when paused. The earlier iOS line-report callback no longer changes SwiftUI state during following.
+- **Device review pending:** actual display cadence/frame stalls and visual highlight placement on the iPhone. The debug playback scheme records observed callback rate, longest callback interval and callback work time, but no new physical-device measurements were collected for this build. Compilation/tests are not a subjective smoothness result.
+
+## Word taps and resume — 0.5.1 (11)
 
 Checked locally on 2026-12-12 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded. The signed update was installed on the connected iPhone 14 Pro through Device Hub; its app list confirmed Paper 0.5.1 (11).
 

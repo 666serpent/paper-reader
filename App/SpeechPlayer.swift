@@ -97,6 +97,11 @@ actor SpeechWorker {
     }
 }
 
+struct ReadingSpeechSample {
+    let character: Double
+    let word: NSRange?
+}
+
 @MainActor final class SpeechPlayer: ObservableObject {
     @Published var bookID: UUID?
     @Published var position = ReadingPosition()
@@ -109,9 +114,11 @@ actor SpeechWorker {
     @Published private(set) var ambiencePreviewing = false
     private var ambienceTask: Task<Void, Never>?
     private var ambiencePreviewTask: Task<Void, Never>?
-    @Published private(set) var activeWordRange: NSRange?
-    @Published private(set) var activeCharacterPosition: Double?
-    @Published private(set) var bufferedSeconds: Double = 0
+    // Sampled by the native paragraph during playback. Publishing each word
+    // invalidated the entire SwiftUI reader while it was also scrolling.
+    private(set) var activeWordRange: NSRange?
+    private(set) var activeCharacterPosition: Double?
+    private(set) var bufferedSeconds: Double = 0
     @Published private(set) var readingEstimate = ListeningEstimate()
     let worker = SpeechWorker()
     private let audio = NarrationAudio()
@@ -145,7 +152,6 @@ actor SpeechWorker {
     private var metrics: ReadingMetrics?
     private var metricsBookID: UUID?
     private var metricsVoice: String?
-    private var lastEstimateSecond = -1
     private var calibrationWords = 0
     private var calibrationSeconds: Double = 0
     private var countedFrame: Int64 = 0
@@ -301,10 +307,11 @@ actor SpeechWorker {
     }
     /// Queried directly by the display link, without publishing whole-reader
     /// SwiftUI updates at the display's refresh rate.
-    func readingCharacterPosition(in blockID: UUID) -> Double? {
+    func readingSample(in blockID: UUID) -> ReadingSpeechSample? {
         let frame = audio.sampleTime
         guard playing, nodeStarted, let item = scheduled.first(where: { frame >= $0.start && frame < $0.end }) else {
-            return activeBlockID == blockID ? activeCharacterPosition : nil
+            guard activeBlockID == blockID, let character = activeCharacterPosition else { return nil }
+            return ReadingSpeechSample(character: character, word: activeWordRange)
         }
         let all = segments(in: item.item.position.chapter)
         guard all.indices.contains(item.item.position.segment) else { return nil }
@@ -312,10 +319,11 @@ actor SpeechWorker {
         guard segment.blockID == blockID else { return nil }
         let seconds = Double(max(0, frame - item.start)) / 24_000
         guard let word = item.item.speech.words.last(where: { $0.start <= seconds }) else {
-            return Double(segment.textRange.location + (item.item.speech.words.first?.location ?? 0))
+            return ReadingSpeechSample(character: Double(segment.textRange.location + (item.item.speech.words.first?.location ?? 0)), word: nil)
         }
         let progress = min(1, max(0, (seconds - word.start) / max(0.01, word.end - word.start)))
-        return Double(segment.textRange.location + word.location) + Double(word.length) * progress
+        let range = NSRange(location: segment.textRange.location + word.location, length: word.length)
+        return ReadingSpeechSample(character: Double(range.location) + Double(word.length) * progress, word: range)
     }
     func saveReadingPlace() { tick(); savePosition() }
 
@@ -358,7 +366,9 @@ actor SpeechWorker {
         return current.item.speech.sourceOffset + min(current.item.speech.duration, Double(max(0, lastSample - current.start)) / 24_000)
     }
     private func refreshReadingEstimate() {
-        guard let metrics, let book else { return }
+        // Estimates are only visible when paused. Keep the hidden SwiftUI
+        // controls from invalidating the chapter once per playback second.
+        guard !playing, let metrics, let book else { return }
         let value: ListeningEstimate
         if let snapshot = paceSnapshots[snapshotKey] {
             let words = metrics.remainingWordCount(at: position, elapsedSourceSeconds: elapsedSourceSeconds, secondsPerWord: 60 / max(1, snapshot.sourceWordsPerMinute))
@@ -367,7 +377,7 @@ actor SpeechWorker {
             let provisional = metrics.estimate(at: position, elapsedSourceSeconds: elapsedSourceSeconds, speed: speed, pace: voicePaces[book.voiceID] ?? VoicePace(), finished: book.finished)
             value = ListeningEstimate(wordsPerMinute: provisional.wordsPerMinute, remainingSeconds: provisional.remainingSeconds, measured: false)
         }
-        // Publish once per displayed second, and immediately on pace changes.
+        // Refresh on pause and on changes to the displayed pace/settings.
         let rounded = ListeningEstimate(wordsPerMinute: value.wordsPerMinute, remainingSeconds: ceil(value.remainingSeconds), measured: value.measured)
         if readingEstimate != rounded { readingEstimate = rounded }
     }
@@ -509,8 +519,6 @@ actor SpeechWorker {
             }
         }
         refreshBufferCount()
-        let second = Int(elapsedSourceSeconds)
-        if second != lastEstimateSecond { lastEstimateSecond = second; refreshReadingEstimate() }
     }
     private func countListening(through frame: Int64) {
         guard playing, nodeStarted, !generating else { return }

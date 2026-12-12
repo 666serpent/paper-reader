@@ -3,6 +3,11 @@ import SwiftUI
 import UIKit
 import ReaderCore
 
+@MainActor private final class ParagraphPresentation {
+    let layout = ReadingLineLayout()
+    weak var textView: NarratedTextView?
+}
+
 @MainActor struct NarratedParagraph: View {
     let text: String
     let fontSize: CGFloat
@@ -13,19 +18,22 @@ import ReaderCore
     let highlightColor: Color
     let focusCharacter: Int?
     var onWordTap: ((NSRange?) -> Void)? = nil
-    var followCharacter: (() -> Double?)? = nil
+    var followSample: (() -> ReadingSpeechSample?)? = nil
     var following = false
+    var highlightsFollowingWord = true
     var reduceMotion = false
     let onLine: (ReadingTextLine) -> Void
-    @ViewState private var layout = ReadingLineLayout()
+    @ViewState private var presentation = ParagraphPresentation()
+    private var layout: ReadingLineLayout { presentation.layout }
     var body: some View {
-        ParagraphRenderer(readingLayout: layout, text: text, fontSize: fontSize, appearance: appearance, textColor: textColor, heading: heading,
+        ParagraphRenderer(presentation: presentation, text: text, fontSize: fontSize, appearance: appearance, textColor: textColor, heading: heading,
                           highlight: highlight, highlightColor: highlightColor, focusCharacter: focusCharacter, onLine: onLine)
             .contentShape(Rectangle())
             .highPriorityGesture(SpatialTapGesture().onEnded { value in onWordTap?(layout.word(at: value.location)) }, including: onWordTap == nil ? .none : .all)
             .background(alignment: .topLeading) {
-                if following, let followCharacter {
-                    ReadingScrollFollower(layout: layout, character: followCharacter, focusHeight: appearance.focusHeight, reduceMotion: reduceMotion)
+                if following, let followSample {
+                    ReadingScrollFollower(layout: layout, sample: followSample, highlight: { presentation.textView?.setSpokenWord(highlightsFollowingWord ? $0 : nil) },
+                                          focusHeight: appearance.focusHeight, reduceMotion: reduceMotion)
                         .frame(width: 1, height: 1).allowsHitTesting(false)
                 }
             }
@@ -33,7 +41,7 @@ import ReaderCore
 }
 
 private struct ParagraphRenderer: UIViewRepresentable {
-    let readingLayout: ReadingLineLayout
+    let presentation: ParagraphPresentation
     let text: String
     let fontSize: CGFloat
     let appearance: ReaderAppearance
@@ -44,7 +52,11 @@ private struct ParagraphRenderer: UIViewRepresentable {
     let focusCharacter: Int?
     let onLine: (ReadingTextLine) -> Void
 
-    func makeUIView(context: Context) -> NarratedTextView { NarratedTextView(layout: readingLayout) }
+    func makeUIView(context: Context) -> NarratedTextView {
+        let view = NarratedTextView(layout: presentation.layout)
+        presentation.textView = view
+        return view
+    }
     func updateUIView(_ view: NarratedTextView, context: Context) {
         view.onLine = onLine
         view.configure(text: text, fontSize: fontSize, appearance: appearance, textColor: UIColor(textColor), heading: heading,
@@ -69,6 +81,7 @@ final class NarratedTextView: UITextView {
     private var isHeading = false
     private var markedRange: NSRange?
     private var markedColor: UIColor?
+    private let wordLayer = CAShapeLayer()
 
     init(layout: ReadingLineLayout) {
         readingLayout = layout
@@ -81,6 +94,10 @@ final class NarratedTextView: UITextView {
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         isAccessibilityElement = true
         accessibilityTraits = .staticText
+        // Drawing the selection separately leaves glyph layout and the source
+        // text storage unchanged as narration advances.
+        wordLayer.name = "Paper.SpokenWord"
+        layer.insertSublayer(wordLayer, at: 0)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -109,13 +126,8 @@ final class NarratedTextView: UITextView {
             invalidateIntrinsicContentSize()
         }
         if changed || highlight != markedRange || markedColor?.isEqual(color) != true {
-            if let old = markedRange, NSMaxRange(old) <= readingLayout.storage.length {
-                readingLayout.storage.removeAttribute(.backgroundColor, range: old)
-            }
-            if let highlight, highlight.location != NSNotFound, NSMaxRange(highlight) <= readingLayout.storage.length {
-                readingLayout.storage.addAttribute(.backgroundColor, value: color, range: highlight)
-            }
             markedRange = highlight; markedColor = color
+            drawSpokenWord()
         }
         focusCharacter = focus
         if focus == nil { reported = nil }
@@ -124,7 +136,26 @@ final class NarratedTextView: UITextView {
     override func layoutSubviews() {
         super.layoutSubviews()
         if bounds.width > 40 { readingLayout.setWidth(bounds.width) }
+        drawSpokenWord()
         reportLine()
+    }
+    func setSpokenWord(_ range: NSRange?) {
+        guard range != markedRange else { return }
+        markedRange = range
+        drawSpokenWord()
+    }
+    private func drawSpokenWord() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        wordLayer.fillColor = markedColor?.cgColor
+        guard let range = markedRange, range.location != NSNotFound, range.length > 0,
+              NSMaxRange(range) <= readingLayout.storage.length, readingLayout.width > 40 else { wordLayer.path = nil; return }
+        let glyphs = readingLayout.manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let path = UIBezierPath()
+        readingLayout.manager.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: readingLayout.container) { rect, _ in
+            path.append(UIBezierPath(roundedRect: rect, cornerRadius: 3))
+        }
+        wordLayer.path = path.cgPath
     }
     private func reportLine() {
         guard bounds.width > 40, abs(readingLayout.width - bounds.width) < 1,

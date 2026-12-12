@@ -5,78 +5,21 @@ import ReaderCore
 struct RootView: View {
     @EnvironmentObject var store: ReaderStore
     @EnvironmentObject var player: SpeechPlayer
-    private var showMiniPlayer: Bool { player.book.map { !$0.finished } == true && store.selectedBook == nil }
     private var tabs: some View {
         TabView {
-            LibraryView().modifier(LegacyMiniPlayer()).tabItem { Label("Library", systemImage: "books.vertical.fill") }
-            NavigationStack { VoiceList() }.modifier(LegacyMiniPlayer()).tabItem { Label("Voices", systemImage: "waveform") }
-            NavigationStack { SettingsView() }.modifier(LegacyMiniPlayer()).tabItem { Label("Settings", systemImage: "gearshape") }
+            LibraryView().tabItem { Label("Library", systemImage: "books.vertical.fill") }
+            NavigationStack { VoiceList() }.tabItem { Label("Voices", systemImage: "waveform") }
+            NavigationStack { SettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }
         }
-    }
-    @ViewBuilder private var tabLayout: some View {
-        #if os(iOS)
-        if #available(iOS 26.1, *) {
-            tabs.tabViewBottomAccessory(isEnabled: showMiniPlayer) { ReaderMiniPlayer() }
-        } else {
-            tabs
-        }
-        #else
-        tabs
-        #endif
     }
     var body: some View {
-        tabLayout
+        tabs
         .readerCover(isPresented: Binding(get: { store.selectedBook != nil }, set: { if !$0 { store.selectedBook = nil } })) {
             if let id = store.selectedBook { ReaderView(bookID: id) }
         }
         .alert("Something needs attention", isPresented: Binding(get: { (store.error != nil || player.error != nil) && store.selectedBook == nil }, set: { if !$0 { store.error = nil; player.error = nil } })) {
             Button("OK") { store.error = nil; player.error = nil }
         } message: { Text(store.error ?? player.error ?? "") }
-    }
-}
-
-/// iOS owns the accessory's glass and placement above the tab bar. Legacy
-/// systems inset the active tab's content, never the outer TabView itself.
-private struct LegacyMiniPlayer: ViewModifier {
-    @EnvironmentObject var store: ReaderStore
-    @EnvironmentObject var player: SpeechPlayer
-    @ViewBuilder func body(content: Content) -> some View {
-        #if os(iOS)
-        if #available(iOS 26.1, *) { content }
-        else { legacy(content) }
-        #else
-        legacy(content)
-        #endif
-    }
-    private func legacy(_ content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            if let book = player.book, !book.finished, store.selectedBook == nil {
-                ReaderMiniPlayer().readingGlass().padding(.horizontal, 12).padding(.bottom, 8)
-            }
-        }
-    }
-}
-
-private struct ReaderMiniPlayer: View {
-    @EnvironmentObject var store: ReaderStore
-    @EnvironmentObject var player: SpeechPlayer
-    var body: some View {
-        if let book = player.book {
-            HStack(spacing: 12) {
-                Button { store.open(book.id) } label: {
-                    HStack(spacing: 12) {
-                        CoverView(book: book).frame(width: 28, height: 40).clipShape(RoundedRectangle(cornerRadius: 4))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(book.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Text(player.generating ? "Preparing voice…" : (player.chapter?.title ?? book.author)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(ReaderControlButtonStyle()).accessibilityLabel("Open \(book.title)")
-                Button { player.toggle() } label: {
-                    Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.title3).frame(width: 52, height: 52).contentShape(Rectangle())
-                }.buttonStyle(ReaderControlButtonStyle()).accessibilityLabel(player.playing ? "Pause" : "Play")
-            }.padding(.horizontal, 16).padding(.vertical, 8)
-        }
     }
 }
 
