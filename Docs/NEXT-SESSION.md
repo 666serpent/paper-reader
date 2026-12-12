@@ -1,0 +1,52 @@
+# Next working session
+
+Recorded 2026-12-13. Planning and source research only: no app code, version, audio assets or phone installation changes are authorized by this planning request. Installed baseline: Paper 0.5.3 (13).
+
+## Agreed additions
+
+### Pronunciation rules
+
+- Add one Pronunciations destination under Listening settings, rather than a new tab or reader button.
+- Start with a simple written word/name → spoken replacement, a voice preview and an enabled switch. Offer whole-word matching and optional case sensitivity; keep advanced options collapsed.
+- Support global rules and book-specific overrides. Prefer the longest matching phrase; prevent replacements from applying repeatedly to their own output.
+- Preserve the original displayed book text. Keep a mapping between original and spoken text so highlighting, word taps, bookmarks and resume continue to point to the source words.
+- Include the applied rules in audio-cache identity. A changed rule must not play stale cached pronunciation.
+- The user considers this useful to have but does not currently rely on it. Keep the first version small.
+
+### Library folders and filters
+
+- Keep Library as the existing tab and book grid, with its current search. Do not introduce another library tab or a separate management dashboard.
+- Add one native filter/sort button. Inside it: All / Unread / In progress / Finished, folder selection and sort options such as recently opened, title and author.
+- Show only the active folder/filter beside the library heading, with a clear way to return to All books. Avoid a permanent row of chips or several toolbars.
+- Start with flat user-created folders. Treat folder membership as organization of a book record, without copying its source/audio files. Decide whether books can belong to more than one folder during implementation; a single folder is the simpler starting point.
+- Use long-press actions for Move to folder and Edit details. Keep folder creation/rename/delete in the library menu. Removing a folder must retain the books.
+- Preserve each book's ID, progress, bookmarks, voice, speed and asset paths. Older libraries should open without migration loss. Persist the selected filter/sort locally.
+- Series order and custom tags remain optional later work, rather than requirements for the first folder implementation.
+
+### Better recorded ambience
+
+- The current five soundscapes are procedural. Research real recordings for Fireplace, Rain, Storm, Winter Wind and Coast.
+- The user will rate candidates before deciding which recordings to add. The initial candidates, original sources and stated licenses are in [AMBIENCE-SHORTLIST.md](AMBIENCE-SHORTLIST.md).
+- Do not add a soundtrack or download all original recordings into the app. After selection, prepare only the chosen loops, compare compressed stereo encodings, audition loop boundaries behind TTS and measure the final size.
+- Keep playback entirely offline after installation/import. Retain independent narration/ambience volume and pitch. Avoid adding a mixer screen with many controls.
+- Preserve creator/source/license details and note any trimming, level changes or looping. Add credits only for assets actually selected and shipped. Do not assume the app's MIT license covers recordings.
+
+## Other ideas to discuss, not yet approved for implementation
+
+| Idea | Intended benefit | UI direction |
+| --- | --- | --- |
+| Search inside a book | Find a name, passage or previously heard line | Search inside the existing Chapters sheet |
+| Library backup and restore | Keep books, progress, bookmarks and rules recoverable | One export/import archive in Settings, excluding models and rebuildable audio caches |
+| Import personal background audio | Let the user choose a favorite recording instead of expanding a built-in catalog | A single Add sound action on the existing sound page |
+| Reading cleanup rules | Skip repeated PDF headers, page numbers or citations when wanted | Per-book opt-in with a preview; keep source text and position mappings intact |
+| Resume with context | Replay a little context after a long interruption | One preference, not another transport button |
+| Smarter sleep timer | Stop at a sentence boundary and fade sound gently | Extend the existing timer |
+| Notes attached to bookmarks | Keep a passage and a short comment together | Extend the existing bookmark section |
+| Optional dialogue voice | Use a second chosen voice for dialogue | A small Listening option with a preview; revisit quotation detection before promising character recognition |
+
+## Constraints for the session
+
+- Keep the quiet Apple-style layout: the book title opens chapters/bookmarks; player settings stay in the bottom panel; no duplicate menus or library mini-player.
+- Preserve the maximum-refresh following path that the user reported was now working well. Avoid per-word SwiftUI publications and text-storage mutations.
+- Continue native iPhone/offline operation, including imported books and chosen sound assets.
+- Wait for audio ratings before selecting assets. No code, build, installation or asset changes were made as part of this planning entry.

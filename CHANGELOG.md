@@ -1,5 +1,10 @@
 # Release notes
 
+## Planning — 2026-12-13
+
+- Recorded pronunciation rules and a tidy Library folder/filter system for the next working session.
+- Added a sourced ambience shortlist for user ratings and an optional feature backlog. Documentation/research only; app code, version, audio assets and installed build remain unchanged.
+
 ## 0.5.3 (13) — 2026-12-12
 
 - The book title now opens Chapters and bookmarks, with a small chevron and an accessible button label.

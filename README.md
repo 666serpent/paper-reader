@@ -73,6 +73,8 @@ For a physical-device playback regression, choose **PlaybackSmoke** and your iPh
 
 See [validation notes](Docs/VALIDATION.md) and [release notes](CHANGELOG.md). The startup crash regression passed on iPhone 14 Pro; the feel of scrolling and extended lock-screen sessions still needs device review.
 
+Planning for the next working session is in [the session backlog](Docs/NEXT-SESSION.md), with a separate [ambience listening shortlist](Docs/AMBIENCE-SHORTLIST.md). These are plans and research; they do not change the installed app.
+
 ## Screenshot
 
 <details><summary>Library on iPhone — 0.3.0, before the Paper rename</summary>
