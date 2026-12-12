@@ -5,6 +5,7 @@
 - The book title now opens Chapters and bookmarks, with a small chevron and an accessible button label.
 - Removed the redundant three-dot menu and the player's contents shortcut. Reader settings remain on the player's settings button; its chapter name is compact, noninteractive context.
 - Removed the repeated contents section heading and marked the current chapter with a checkmark.
+- Installed the signed update on the personal iPhone 14 Pro; Device Hub confirmed Paper 0.5.3 (13).
 
 ## 0.5.2 (12) — 2026-12-12
 
