@@ -1,6 +1,6 @@
 # Validation — 0.5.1 (11)
 
-Checked locally on 2026-12-12 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded; this update has not been installed on the iPhone.
+Checked locally on 2026-12-12 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded. The signed update was installed on the connected iPhone 14 Pro through Device Hub; its app list confirmed Paper 0.5.1 (11).
 
 - **iPhone build:** signed Debug arm64 version 0.5.1 (11), generic device destination in native Xcode, succeeded. Code-signature verification passed. The built Info.plist contains the iPhone ProMotion opt-in.
 - **Swift package suite:** 30 cases, 26 passed, 4 restricted audio-host skips, no failures.
