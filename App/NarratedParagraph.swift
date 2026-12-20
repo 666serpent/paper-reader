@@ -18,7 +18,9 @@ import ReaderCore
     let highlightColor: Color
     let focusCharacter: Int?
     var onWordTap: ((NSRange?) -> Void)? = nil
-    var followSample: (() -> ReadingSpeechSample?)? = nil
+    var followSample: ((TimeInterval) -> ReadingSpeechSample?)? = nil
+    var followAnchor = UUID()
+    var followState: ReadingFollowState? = nil
     var following = false
     var highlightsFollowingWord = true
     var reduceMotion = false
@@ -33,6 +35,7 @@ import ReaderCore
             .background(alignment: .topLeading) {
                 if following, let followSample {
                     ReadingScrollFollower(layout: layout, sample: followSample, highlight: { presentation.textView?.setSpokenWord(highlightsFollowingWord ? $0 : nil) },
+                                          anchor: followAnchor, state: followState,
                                           focusHeight: appearance.focusHeight, reduceMotion: reduceMotion)
                         .frame(width: 1, height: 1).allowsHitTesting(false)
                 }

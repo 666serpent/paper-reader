@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.5.4 (14) — 2026-12-20
+
+- Removed paragraph long-press selection/context menus. Word taps still start speech while paused; bookmarking is available from the book title's Chapters sheet.
+- Reduced default paragraph spacing from 18 to 8 pt, removed the additional 8 pt of paragraph padding, and migrated untouched old defaults once while retaining custom values.
+- Replaced perpetual follow-target easing with steady line pacing and finite 220 ms paragraph/seek transitions shared across paragraph views. Display updates use target presentation timestamps and a bounded audio-clock projection; maximum-refresh requests are retained.
+- Prevented boundary-only two-token inputs from reaching the Core ML model. Segments with no encodable phonemes advance safely; actual synthesis failures still surface normally.
+- Replaced file-by-file 500 MB trimming with paired LRU eviction: 256 MiB high-water / 192 MiB low-water budgets, access timestamps, startup/write maintenance and disk-pressure cleanup. Incomplete/corrupt entries are repaired or regenerated; cache write failures no longer abort narration. Manual clearing preserves queued playback.
+- Renewed the expired local provisioning profile while building. The prepared profile expires December 27; installation and updated-iOS review await the phone connection.
+
 ## Planning — 2026-12-13
 
 - Recorded pronunciation rules and a tidy Library folder/filter system for the next working session.

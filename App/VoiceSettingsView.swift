@@ -83,13 +83,13 @@ struct AudioStorageSettingsView: View {
         Form {
             Section {
                 LabeledContent("Cached audio", value: ByteCountFormatter.string(fromByteCount: player.cacheBytes, countStyle: .file))
-                LabeledContent("Limit", value: "500 MB")
-            } footer: { Text("Previously prepared speech is kept for faster replay. Books are stored separately.") }
+                LabeledContent("Limit", value: ByteCountFormatter.string(fromByteCount: 256 * 1_024 * 1_024, countStyle: .memory))
+            } footer: { Text("Previously prepared speech is kept for faster replay. Older audio is removed automatically; books and saved places are stored separately.") }
             Section { Button("Clear cached audio", role: .destructive) { clear = true } }
         }.navigationTitle("Audio storage").task { player.refreshCache() }
             .confirmationDialog("Clear cached audio?", isPresented: $clear, titleVisibility: .visible) {
                 Button("Clear audio", role: .destructive) { player.clearCache() }
-            } message: { Text("Playback will stop. Your books and saved places are kept.") }
+            } message: { Text("Audio can be prepared again when needed. Playback continues, and your books and saved places are kept.") }
     }
 }
 

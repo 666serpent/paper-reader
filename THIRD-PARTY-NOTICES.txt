@@ -13,7 +13,8 @@ Apache License 2.0. Full license: Packages/ReadingKit/Vendor/Kokoro-LICENSE.
 Local modifications: removed runtime model downloader; added British phonemizer
 selection, a dedicated synthesis thread, model-derived word timing and a 96-token
 iOS prediction limit; matched model-loader priority to synthesis; made CPU-only
-execution the default. Only 28 English voice packs shipped.
+execution the default; rejected boundary-only token inputs before Core ML.
+Only 28 English voice packs shipped.
 
 English phonemizer derived from MisakiSwift by mlalma
 Apache License 2.0. Original source notices retained in Packages/ReadingKit/Vendor/KokoroCoreML/G2P.

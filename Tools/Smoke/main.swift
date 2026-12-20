@@ -71,6 +71,15 @@ precondition(zip(aligned.wordTimings, aligned.wordTimings.dropFirst()).allSatisf
 let restored = try JSONDecoder().decode([WordTiming].self, from: JSONEncoder().encode(aligned.wordTimings))
 precondition(restored == aligned.wordTimings)
 print("PASS real word timestamps: repeated words, Unicode offsets, ordered audible intervals and cached metadata")
+for voice in ["af_bella", "af_nicole"] {
+    let empty = try engine.synthesize(ipa: "\\📖\u{200B}", voice: voice)
+    precondition(empty.tokenCount == 0 && empty.samples.isEmpty)
+    let artifact = try engine.synthesize(text: "\\", voice: voice)
+    precondition(artifact.samples.allSatisfy(\.isFinite))
+    let short = try engine.synthesize(text: "A.", voice: voice)
+    precondition(!short.samples.isEmpty && short.samples.allSatisfy(\.isFinite))
+}
+print("PASS unsupported-symbol inputs and short real speech: Bella/Nicole continue without invalid two-token predictions")
 for voice in ["af_heart", "am_michael"] {
  let r = try engine.synthesize(text: "Your books stay with you, even in airplane mode.", voice: voice)
  guard !r.samples.isEmpty, r.samples.allSatisfy(\.isFinite) else { fatalError("Invalid \(voice)") }

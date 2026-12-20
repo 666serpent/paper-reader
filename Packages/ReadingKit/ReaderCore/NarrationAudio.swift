@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Darwin
 
 /// Gap-free playback of speech processed with a pitch-synchronous tempo engine.
 /// Public frame positions stay in original 24 kHz source audio, including after
@@ -81,6 +82,19 @@ import Foundation
               let time = node.playerTime(forNodeTime: render) else { return resumeFrame }
         let latency = engine.isInManualRenderingMode ? 0 : engine.outputNode.presentationLatency
         let output = max(0, time.sampleTime - Int64(latency * Self.sampleRate))
+        if let span = timeline.first(where: { output < $0.outputEnd }) { return span.sourceFrame(at: output) }
+        return timeline.last?.sourceEnd ?? resumeFrame
+    }
+    /// Display-only projection from the last audio render quantum to the next
+    /// presentation frame. Audible accounting and pause/resume use sampleTime.
+    public func presentationSampleTime(after seconds: Double) -> AVAudioFramePosition {
+        guard node.isPlaying, engine.isRunning, !engine.isInManualRenderingMode,
+              let render = node.lastRenderTime, render.isHostTimeValid, render.isSampleTimeValid,
+              let time = node.playerTime(forNodeTime: render), time.isSampleTimeValid else { return sampleTime }
+        let elapsed = AVAudioTime.seconds(forHostTime: mach_absolute_time()) - AVAudioTime.seconds(forHostTime: render.hostTime)
+        let lookAhead = seconds.isFinite ? min(0.05, max(0, seconds)) : 0
+        let advance = min(0.05, max(0, elapsed + lookAhead))
+        let output = max(0, time.sampleTime + Int64(advance * Self.sampleRate) - Int64(engine.outputNode.presentationLatency * Self.sampleRate))
         if let span = timeline.first(where: { output < $0.outputEnd }) { return span.sourceFrame(at: output) }
         return timeline.last?.sourceEnd ?? resumeFrame
     }

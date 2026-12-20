@@ -157,7 +157,7 @@ struct FocusSettingsView: View {
                 SettingsRow("Swipe right on the left half", symbol: "arrow.uturn.backward", detail: "Replay the current paragraph")
                 SettingsRow("Two quick swipes", symbol: "backward.end", detail: "Go to the previous paragraph")
             }
-            Section { Text("Play resumes your saved place. Pause to scroll freely or tap a word to start there. Swipe gestures work while listening. Long-press text to bookmark or read from that paragraph.").font(.footnote).foregroundStyle(.secondary) }
+            Section { Text("Play resumes your saved place. Pause to scroll freely or tap a word to start there. Swipe gestures work while listening. Bookmarks are available from the book title.").font(.footnote).foregroundStyle(.secondary) }
         }.navigationTitle("Focus & gestures")
     }
 }
@@ -174,7 +174,6 @@ struct ReadingStylePreview: View {
                     ForEach(sample.components(separatedBy: "\n\n"), id: \.self) { paragraph in
                         NarratedParagraph(text: paragraph, fontSize: store.fontSize, appearance: store.appearance, textColor: store.pageText,
                                           heading: false, highlight: nil, highlightColor: store.highlightColor, focusCharacter: nil, onLine: { _ in })
-                            .padding(.vertical, 4)
                     }
                 }.padding(.horizontal, store.appearance.margins)
                 #else

@@ -1,3 +1,5 @@
+// Modified for Paper: reject boundary-only model inputs and merge valid chunks.
+// Upstream license retained.
 import Foundation
 
 /// Converts IPA phoneme strings to token ID sequences using vocab_index.json.
@@ -73,5 +75,21 @@ final class Tokenizer: Sendable {
         }
 
         return ids
+    }
+
+    // Modified for Paper: omit boundary-only inputs before Core ML. The
+    // frontend accepts 3...512 tokens, so [BOS, EOS] is not a valid request.
+    func encodeChunks(_ chunks: [String], maxLength: Int) -> [[Int]] {
+        var result: [[Int]] = []
+        var current: [Int] = []
+        for chunk in chunks {
+            let ids = encode(chunk.trimmingCharacters(in: .whitespacesAndNewlines), maxLength: maxLength)
+            guard ids.count >= 3 else { continue }
+            let combined = current.isEmpty ? ids : Array(current.dropLast()) + Array(ids.dropFirst())
+            if combined.count <= maxLength { current = combined }
+            else { if !current.isEmpty { result.append(current) }; current = ids }
+        }
+        if !current.isEmpty { result.append(current) }
+        return result
     }
 }

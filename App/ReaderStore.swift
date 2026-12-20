@@ -27,7 +27,14 @@ actor LibraryWriter {
     }
     @Published var selectedBook: UUID?
     @Published var appearance: ReaderAppearance = {
-        if let data = UserDefaults.standard.data(forKey: "readerAppearance"), let value = try? JSONDecoder().decode(ReaderAppearance.self, from: data) { return value.validated() }
+        if let data = UserDefaults.standard.data(forKey: "readerAppearance"), var value = try? JSONDecoder().decode(ReaderAppearance.self, from: data) {
+            if !UserDefaults.standard.bool(forKey: "compactParagraphSpacingV1") {
+                if value.paragraphSpacing == 18 { value.paragraphSpacing = 8 }
+                if let migrated = try? JSONEncoder().encode(value.validated()) { UserDefaults.standard.set(migrated, forKey: "readerAppearance") }
+                UserDefaults.standard.set(true, forKey: "compactParagraphSpacingV1")
+            }
+            return value.validated()
+        }
         var value = ReaderAppearance()
         if let size = UserDefaults.standard.object(forKey: "readerFontSize") as? Double { value.fontSize = size }
         value.themeID = UserDefaults.standard.string(forKey: "readerTheme") ?? "System"

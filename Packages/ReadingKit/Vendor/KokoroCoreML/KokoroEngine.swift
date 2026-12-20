@@ -1,5 +1,5 @@
 // Modified for Paper: bundled models, CPU-only inference, British phonemizer,
-// dedicated synthesis thread, word timing, and bounded mobile inference.
+// dedicated synthesis thread, word timing, bounded mobile inference and minimum input guards.
 // Upstream license retained.
 @preconcurrency import AVFoundation
 import Accelerate
@@ -722,24 +722,7 @@ public final class KokoroEngine: @unchecked Sendable {
     private func chunkAndTokenize(_ phonemes: String) -> [[Int]] {
         let chunks = Self.chunkPhonemes(
             phonemes, maxPhonemes: Self.maxTokens - Self.tokenPadding)
-        let tokenized = chunks.map { tokenizer.encode($0) }
-
-        var mergedIds: [[Int]] = []
-        var currentIds: [Int] = []
-        for ids in tokenized {
-            let combined =
-                currentIds.isEmpty
-                ? ids
-                : Array(currentIds.dropLast()) + Array(ids.dropFirst())
-            if combined.count <= Self.maxTokens {
-                currentIds = combined
-            } else {
-                if !currentIds.isEmpty { mergedIds.append(currentIds) }
-                currentIds = ids
-            }
-        }
-        if !currentIds.isEmpty { mergedIds.append(currentIds) }
-        return mergedIds
+        return tokenizer.encodeChunks(chunks, maxLength: Self.maxTokens)
     }
 
     private func lockedPhonemize(_ text: String) -> String {
@@ -807,6 +790,9 @@ public final class KokoroEngine: @unchecked Sendable {
     private func predictChunk(
         tokenIds: [Int], styleVector: [Float], speed: Float
     ) throws -> (samples: [Float], durations: [Int], leadingTrim: Int) {
+        // Modified for Paper: symbols discarded by the tokenizer must never
+        // reach a model whose sequence dimension has a lower bound of three.
+        guard tokenIds.count >= 3 else { return ([], [], 0) }
         guard tokenIds.count <= Self.maxTokens else {
             throw KokoroError.textTooLong(
                 tokenCount: tokenIds.count, maxTokens: Self.maxTokens)

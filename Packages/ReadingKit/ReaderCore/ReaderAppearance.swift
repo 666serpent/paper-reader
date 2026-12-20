@@ -13,7 +13,7 @@ public struct ReaderAppearance: Codable, Equatable, Sendable {
     public var fontSize: Double = 18
     public var alignment: ReadingAlignment = .leading
     public var lineHeight: Double = 1.45
-    public var paragraphSpacing: Double = 18
+    public var paragraphSpacing: Double = 8
     public var letterSpacing: Double = 0
     public var margins: Double = 24
     public var paragraphIndent: Double = 0
@@ -26,7 +26,7 @@ public struct ReaderAppearance: Codable, Equatable, Sendable {
         func bounded(_ n: Double, _ range: ClosedRange<Double>, _ fallback: Double) -> Double { n.isFinite ? min(range.upperBound, max(range.lowerBound, n)) : fallback }
         value.fontSize = bounded(fontSize, 10...42, 18)
         value.lineHeight = bounded(lineHeight, 1...2.2, 1.45)
-        value.paragraphSpacing = bounded(paragraphSpacing, 0...48, 18)
+        value.paragraphSpacing = bounded(paragraphSpacing, 0...48, 8)
         value.letterSpacing = bounded(letterSpacing, -0.5...3, 0)
         value.margins = bounded(margins, 8...64, 24)
         value.paragraphIndent = bounded(paragraphIndent, 0...48, 0)

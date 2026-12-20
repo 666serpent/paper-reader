@@ -4,6 +4,16 @@ import AudioToolbox
 @testable import ReaderCore
 
 final class NarrationAudioTests: XCTestCase {
+    func testPresentationClockIsSafeBeforePlaybackAndAtInvalidLookAhead() throws {
+        var description = AudioComponentDescription(componentType: kAudioUnitType_Mixer, componentSubType: kAudioUnitSubType_MultiChannelMixer, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+        guard AudioComponentFindNext(nil, &description) != nil else { throw XCTSkip("Run the native ReaderAudioTests scheme for audio-unit checks.") }
+        MainActor.assumeIsolated {
+            let audio = NarrationAudio()
+            XCTAssertEqual(audio.presentationSampleTime(after: .nan), 0)
+            XCTAssertEqual(audio.presentationSampleTime(after: 0.016), audio.sampleTime)
+            audio.stop()
+        }
+    }
     func testResumeExcerptCutsAtTheOriginalAudioTimestampWithoutChangingSource() throws {
         try MainActor.assumeIsolated {
             let pcm = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 48_000)!
@@ -207,5 +217,62 @@ final class NarrationAudioTests: XCTestCase {
         for segment in segments {
             XCTAssertEqual((text as NSString).substring(with: segment.textRange), segment.text)
         }
+    }
+}
+
+final class SpeechAudioCacheTests: XCTestCase {
+    private func buffer() -> AVAudioPCMBuffer {
+        let value = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 1_000)!
+        value.frameLength = 1_000
+        value.floatChannelData![0].initialize(repeating: 0.25, count: 1_000)
+        return value
+    }
+    private func directory() throws -> URL {
+        let value = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: value, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: value) }
+        return value
+    }
+    func testEvictionUsesLastAccessAndKeepsAudioMetadataTogether() throws {
+        let path = try directory(), pcm = buffer(), metadata = Data("[]".utf8)
+        let initial = SpeechAudioCache(directory: path, minimumFreeBytes: 0)
+        XCTAssertTrue(initial.store(pcm, metadata: metadata, for: "a"))
+        let one = initial.byteCount
+        let cache = SpeechAudioCache(directory: path, maximumBytes: one * 2 + 10, targetBytes: one * 2, minimumFreeBytes: 0)
+        XCTAssertTrue(cache.store(pcm, metadata: metadata, for: "b"))
+        cache.touch("b", at: Date(timeIntervalSince1970: 1))
+        cache.touch("a", at: Date(timeIntervalSince1970: 2))
+        XCTAssertTrue(cache.store(pcm, metadata: metadata, for: "c"))
+        XCTAssertNotNil(cache.entry(for: "a")); XCTAssertNil(cache.entry(for: "b")); XCTAssertNotNil(cache.entry(for: "c"))
+        XCTAssertLessThanOrEqual(cache.byteCount, one * 2)
+        let names = Set(try FileManager.default.contentsOfDirectory(atPath: path.path))
+        XCTAssertEqual(names, ["a.wav", "a.json", "c.wav", "c.json"])
+        XCTAssertEqual(pcm.floatChannelData![0][0], 0.25)
+    }
+    func testIncompleteEntriesAndAbandonedWritesAreRepaired() throws {
+        let path = try directory()
+        for name in ["orphan.wav", "missing.json", ".partial-test.wav"] { try Data([1]).write(to: path.appendingPathComponent(name)) }
+        let cache = SpeechAudioCache(directory: path, minimumFreeBytes: 0)
+        XCTAssertEqual(cache.trim(), 0)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: path.path).isEmpty)
+        XCTAssertNil(cache.entry(for: "../outside"))
+    }
+    func testCacheWriteFailureIsNonfatalAndClearIsRepeatable() throws {
+        let path = try directory(), pcm = buffer()
+        let blocked = path.appendingPathComponent("file")
+        try Data([1]).write(to: blocked)
+        let cache = SpeechAudioCache(directory: blocked, minimumFreeBytes: 0)
+        XCTAssertFalse(cache.store(pcm, metadata: Data(), for: "a"))
+        XCTAssertEqual(pcm.frameLength, 1_000)
+        let empty = SpeechAudioCache(directory: path.appendingPathComponent("empty"), minimumFreeBytes: 0)
+        XCTAssertNoThrow(try empty.clear()); XCTAssertNoThrow(try empty.clear())
+    }
+    func testDiskPressureCanRemoveDisposableAudioWithoutChangingPCM() throws {
+        let path = try directory(), pcm = buffer()
+        let initial = SpeechAudioCache(directory: path, minimumFreeBytes: 0)
+        XCTAssertTrue(initial.store(pcm, metadata: Data("[]".utf8), for: "a"))
+        let pressured = SpeechAudioCache(directory: path, minimumFreeBytes: 1_000_000, availableCapacity: { 0 })
+        XCTAssertEqual(pressured.trim(), 0); XCTAssertNil(pressured.entry(for: "a"))
+        XCTAssertEqual(pcm.floatChannelData![0][999], 0.25)
     }
 }

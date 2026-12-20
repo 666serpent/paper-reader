@@ -27,6 +27,7 @@ actor SpeechWorker {
     private var british = false
     let directory: URL
     let cache: URL
+    private let diskCache: SpeechAudioCache
     init() {
         #if SWIFT_PACKAGE
         directory = Bundle.module.url(forResource: "Models", withExtension: nil)!
@@ -34,19 +35,29 @@ actor SpeechWorker {
         directory = Bundle.main.url(forResource: "Models", withExtension: nil)!
         #endif
         cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("StillReader/Audio")
+        diskCache = SpeechAudioCache(directory: cache)
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
     }
     func render(text: String, voice: String) throws -> RenderedSpeech {
         try Task.checkCancellation()
         // Speed is applied by the audio engine, so changing it reuses every buffer.
-        let key = SHA256.hash(data: Data("aligned-v2|\(voice)|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
-        let url = cache.appendingPathComponent(key + ".wav")
-        let metadata = cache.appendingPathComponent(key + ".json")
-        if let words = try? JSONDecoder().decode([WordTiming].self, from: Data(contentsOf: metadata)),
-           let file = try? AVAudioFile(forReading: url), file.length > 0,
-           let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) {
-            try file.read(into: buffer)
-            return RenderedSpeech(buffer: buffer, words: words)
+        let key = SHA256.hash(data: Data("aligned-v3|\(voice)|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
+        if let entry = diskCache.entry(for: key) {
+            do {
+                let words = try JSONDecoder().decode([WordTiming].self, from: Data(contentsOf: entry.metadata))
+                let file = try AVAudioFile(forReading: entry.audio)
+                let sourceLength = (text as NSString).length
+                let duration = Double(file.length) / file.processingFormat.sampleRate
+                guard words.allSatisfy({ $0.location >= 0 && $0.length > 0 && $0.location <= sourceLength && $0.length <= sourceLength - $0.location && $0.start.isFinite && $0.end.isFinite && $0.start >= 0 && $0.end > $0.start && $0.end <= duration + 0.05 }) else { throw CocoaError(.fileReadCorruptFile) }
+                guard file.length > 0, file.length <= 24_000 * 300,
+                      file.processingFormat.sampleRate == 24_000, file.processingFormat.channelCount == 1,
+                      let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else { throw CocoaError(.fileReadCorruptFile) }
+                try file.read(into: buffer)
+                guard let samples = buffer.floatChannelData, buffer.frameLength > 0,
+                      UnsafeBufferPointer(start: samples[0], count: Int(buffer.frameLength)).allSatisfy(\.isFinite) else { throw CocoaError(.fileReadCorruptFile) }
+                diskCache.touch(key)
+                return RenderedSpeech(buffer: buffer, words: words)
+            } catch { diskCache.remove(key) }
         }
         let accent = voice.hasPrefix("b")
         if engine == nil || accent != british {
@@ -62,44 +73,36 @@ actor SpeechWorker {
         if PlaybackSmoke.enabled { print("PAPER_RENDER_END: seconds=\(result.duration), memoryMiB=\(PlaybackSmoke.memoryMiB())") }
         #endif
         try Task.checkCancellation()
-        guard !result.samples.isEmpty, result.samples.allSatisfy(\.isFinite), result.samples.contains(where: { abs($0) > 0.00001 }) else {
+        // Standalone markup/emoji can have no encodable phonemes. Advance over
+        // those segments without asking Core ML to predict [BOS, EOS].
+        let samples = result.tokenCount == 0 ? [Float](repeating: 0, count: 480) : result.samples
+        guard !samples.isEmpty, samples.allSatisfy(\.isFinite), result.tokenCount == 0 || samples.contains(where: { abs($0) > 0.00001 }) else {
             throw NSError(domain: "Still", code: 1, userInfo: [NSLocalizedDescriptionKey: "The voice produced no usable audio. Try another voice."])
         }
-        let buffer = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: AVAudioFrameCount(result.samples.count))!
+        let buffer = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: AVAudioFrameCount(samples.count))!
         buffer.frameLength = buffer.frameCapacity
-        result.samples.withUnsafeBufferPointer { source in buffer.floatChannelData![0].update(from: source.baseAddress!, count: source.count) }
-        do {
-            let file = try AVAudioFile(forWriting: url, settings: buffer.format.settings)
-            try file.write(from: buffer)
-            try JSONEncoder().encode(result.wordTimings).write(to: metadata, options: .atomic)
-        } catch { try? FileManager.default.removeItem(at: url); try? FileManager.default.removeItem(at: metadata); throw error }
-        trimCache()
+        samples.withUnsafeBufferPointer { source in buffer.floatChannelData![0].update(from: source.baseAddress!, count: source.count) }
+        if let metadata = try? JSONEncoder().encode(result.wordTimings) { diskCache.store(buffer, metadata: metadata, for: key) }
         return RenderedSpeech(buffer: buffer, words: result.wordTimings)
     }
-    private func trimCache() {
-        let files = (try? FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])) ?? []
-        let ordered = files.compactMap { url -> (URL, Int, Date)? in
-            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return nil }
-            return (url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
-        }.sorted { $0.2 < $1.2 }
-        var total = ordered.reduce(0) { $0 + $1.1 }
-        for (url, size, _) in ordered where total > 500_000_000 { try? FileManager.default.removeItem(at: url); total -= size }
-    }
     func prepare() throws {
+        diskCache.trim()
         if engine == nil { engine = try KokoroEngine(modelDirectory: directory, forceCPU: true) }
     }
     func clear() throws {
-        try FileManager.default.removeItem(at: cache)
-        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try diskCache.clear()
     }
     func cacheBytes() -> Int64 {
-        ((try? FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: [.fileSizeKey])) ?? []).reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        diskCache.byteCount
     }
 }
 
 struct ReadingSpeechSample {
     let character: Double
     let word: NSRange?
+    var seconds: Double = 0
+    var sourceOffset: Int = 0
+    var timedWords: [ReadingTimedWord] = []
 }
 
 @MainActor final class SpeechPlayer: ObservableObject {
@@ -135,6 +138,11 @@ struct ReadingSpeechSample {
     private struct Prepared {
         let position: ReadingPosition
         let speech: RenderedSpeech
+        let timedWords: [ReadingTimedWord]
+        init(position: ReadingPosition, speech: RenderedSpeech) {
+            self.position = position; self.speech = speech
+            timedWords = speech.words.map { ReadingTimedWord(range: $0.range, start: $0.start, end: $0.end) }
+        }
     }
     private struct Scheduled {
         let item: Prepared
@@ -307,8 +315,8 @@ struct ReadingSpeechSample {
     }
     /// Queried directly by the display link, without publishing whole-reader
     /// SwiftUI updates at the display's refresh rate.
-    func readingSample(in blockID: UUID) -> ReadingSpeechSample? {
-        let frame = audio.sampleTime
+    func readingSample(in blockID: UUID, lookAhead: TimeInterval = 0) -> ReadingSpeechSample? {
+        let frame = audio.presentationSampleTime(after: lookAhead)
         guard playing, nodeStarted, let item = scheduled.first(where: { frame >= $0.start && frame < $0.end }) else {
             guard activeBlockID == blockID, let character = activeCharacterPosition else { return nil }
             return ReadingSpeechSample(character: character, word: activeWordRange)
@@ -323,7 +331,8 @@ struct ReadingSpeechSample {
         }
         let progress = min(1, max(0, (seconds - word.start) / max(0.01, word.end - word.start)))
         let range = NSRange(location: segment.textRange.location + word.location, length: word.length)
-        return ReadingSpeechSample(character: Double(range.location) + Double(word.length) * progress, word: range)
+        return ReadingSpeechSample(character: Double(range.location) + Double(word.length) * progress, word: range,
+                                   seconds: seconds, sourceOffset: segment.textRange.location, timedWords: item.item.timedWords)
     }
     func saveReadingPlace() { tick(); savePosition() }
 
@@ -609,9 +618,8 @@ struct ReadingSpeechSample {
     }
     func refreshCache() { Task { cacheBytes = await worker.cacheBytes() } }
     func clearCache() {
-        stop()
         Task {
-            do { try await worker.clear(); refreshCache(); renderCursor = validPosition(position); fillBuffer() }
+            do { try await worker.clear(); refreshCache(); fillBuffer() }
             catch { self.error = error.localizedDescription }
         }
     }

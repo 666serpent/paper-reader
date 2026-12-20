@@ -15,6 +15,9 @@ struct ReaderView: View {
     @ViewState private var focusedLine: FocusedReadingLine?
     @ViewState private var lastReplaySwipeTime: TimeInterval?
     @ViewState private var controlsHeight: CGFloat = 0
+    #if os(iOS)
+    @ViewState private var followState = ReadingFollowState()
+    #endif
     private struct FocusedReadingLine: Equatable {
         let blockID: UUID
         let line: ReadingTextLine
@@ -111,19 +114,7 @@ struct ReaderView: View {
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 4)
                                 .contentShape(Rectangle())
-                                .contextMenu {
-                                    if player.playing {
-                                        Button("Pause & show controls", systemImage: "pause.fill") { player.pause() }
-                                    }
-                                    Button("Read from here", systemImage: "play") { player.readBlock(block.id) }
-                                    Button("Bookmark", systemImage: "bookmark") {
-                                        let index = player.segments.firstIndex(where: { $0.blockID == block.id }) ?? 0
-                                        let position = ReadingPosition(chapter: player.position.chapter, segment: index)
-                                        store.update(bookID) { if !$0.bookmarks.contains(position) { $0.bookmarks.append(position) } }
-                                    }
-                                }
                                 .id(block.id)
                         }
                     }
@@ -157,7 +148,12 @@ struct ReaderView: View {
         .onChange(of: focusedLine) { _, _ in centerSpokenLine(proxy) }
         .onChange(of: player.playing) { _, active in
             if active { centerSpokenLine(proxy) }
-            else { lastReplaySwipeTime = nil }
+            else {
+                lastReplaySwipeTime = nil
+                #if os(iOS)
+                followState.reset()
+                #endif
+            }
         }
         .onChange(of: height) { _, _ in centerSpokenLine(proxy) }
         .onChange(of: player.activeBlockID) { _, id in
@@ -184,7 +180,8 @@ struct ReaderView: View {
                               if player.playing { player.pause(); return }
                               if let word { player.readWord(in: block.id, at: word.location) }
                           },
-                          followSample: { player.readingSample(in: block.id) },
+                          followSample: { player.readingSample(in: block.id, lookAhead: $0) },
+                          followAnchor: block.id, followState: followState,
                           following: player.playing && player.activeBlockID == block.id,
                           highlightsFollowingWord: store.highlightWords,
                           reduceMotion: reduceMotion) { line in
@@ -291,6 +288,12 @@ struct ReaderView: View {
         NavigationStack {
             List {
                 if let book {
+                    Section {
+                        Button("Bookmark this position", systemImage: "bookmark") {
+                            let position = player.position
+                            store.update(bookID) { if !$0.bookmarks.contains(position) { $0.bookmarks.append(position) } }
+                        }
+                    }
                     Section {
                         ForEach(Array(book.chapters.enumerated()), id: \.element.id) { index, chapter in
                             Button { player.seek(chapter: index, segment: 0); contents = false } label: {

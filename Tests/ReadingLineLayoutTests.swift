@@ -29,14 +29,42 @@ final class ReadingLineLayoutTests: XCTestCase {
     func testFollowingHasTheSameTimingAtSixtyAndOneTwentyFrames() {
         func follow(rate: Int) -> Double {
             var value = 0.0
-            for _ in 0..<rate { value = ReadingFollowMotion.nextOffset(current: value, target: 100, elapsed: 1 / Double(rate), reduceMotion: false) }
+            var transition = ReadingFollowMotion.Transition()
+            let anchor = UUID()
+            for _ in 0..<rate { value = transition.offset(current: value, target: 100, elapsed: 1 / Double(rate), anchor: anchor, reduceMotion: false) }
             return value
         }
         XCTAssertEqual(follow(rate: 60), follow(rate: 120), accuracy: 0.01)
         XCTAssertGreaterThan(follow(rate: 60), 99)
         XCTAssertEqual(ReadingFollowMotion.preferredRate(displayMaximum: 120), 120)
         XCTAssertEqual(ReadingFollowMotion.preferredRate(displayMaximum: 60), 60)
-        XCTAssertEqual(ReadingFollowMotion.nextOffset(current: 0, target: 100, elapsed: 0.01, reduceMotion: true), 100)
+        var transition = ReadingFollowMotion.Transition()
+        XCTAssertEqual(transition.offset(current: 0, target: 100, elapsed: 0.01, anchor: UUID(), reduceMotion: true), 100)
+    }
+
+    func testParagraphTransitionSettlesWithoutOvershootOrTrailingLag() {
+        var transition = ReadingFollowMotion.Transition()
+        let first = UUID(), next = UUID()
+        var value = transition.offset(current: 0, target: 0, elapsed: 1, anchor: first, reduceMotion: false)
+        for _ in 0..<30 {
+            let moved = transition.offset(current: value, target: 80, elapsed: 1.0 / 120, anchor: next, reduceMotion: false)
+            XCTAssertGreaterThanOrEqual(moved, value); XCTAssertLessThanOrEqual(moved, 80)
+            value = moved
+        }
+        XCTAssertEqual(value, 80, accuracy: 0.001)
+        XCTAssertEqual(transition.offset(current: value, target: 80.5, elapsed: 1.0 / 120, anchor: next, reduceMotion: false), 80.5, accuracy: 0.001)
+    }
+
+    func testLinePacingContinuesAcrossWordPausesAndHandlesWrappedWord() {
+        let words = [ReadingTimedWord(range: NSRange(location: 0, length: 4), start: 0, end: 0.2),
+                     ReadingTimedWord(range: NSRange(location: 5, length: 4), start: 0.8, end: 1)]
+        let line = NSRange(location: 10, length: 9)
+        let before = ReadingLinePace.character(at: 0.4, line: line, words: words, sourceOffset: 10, fallback: -1)
+        let after = ReadingLinePace.character(at: 0.6, line: line, words: words, sourceOffset: 10, fallback: -1)
+        XCTAssertEqual(before, 13.6, accuracy: 0.001); XCTAssertEqual(after, 15.4, accuracy: 0.001)
+        let word = [ReadingTimedWord(range: NSRange(location: 0, length: 10), start: 0, end: 1)]
+        XCTAssertEqual(ReadingLinePace.character(at: 0.25, line: NSRange(location: 0, length: 5), words: word, sourceOffset: 0, fallback: -1), 2.5, accuracy: 0.001)
+        XCTAssertEqual(ReadingLinePace.character(at: 0.75, line: NSRange(location: 5, length: 5), words: word, sourceOffset: 0, fallback: -1), 7.5, accuracy: 0.001)
     }
 
     func testWordsOnSameVisualLineShareFocusAndWrappedLinesAdvance() throws {

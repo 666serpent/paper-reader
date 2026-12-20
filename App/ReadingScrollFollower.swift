@@ -3,12 +3,19 @@ import SwiftUI
 import UIKit
 import ReaderCore
 
+@MainActor final class ReadingFollowState {
+    var transition = ReadingFollowMotion.Transition()
+    func reset() { transition = ReadingFollowMotion.Transition() }
+}
+
 /// Samples the audio clock on the display link. The text layout and scrolling
 /// stay native; SwiftUI no longer has to rebuild the page for every motion step.
 struct ReadingScrollFollower: UIViewRepresentable {
     let layout: ReadingLineLayout
-    let sample: () -> ReadingSpeechSample?
+    let sample: (TimeInterval) -> ReadingSpeechSample?
     let highlight: (NSRange?) -> Void
+    let anchor: UUID
+    let state: ReadingFollowState?
     let focusHeight: Double
     let reduceMotion: Bool
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -20,6 +27,7 @@ struct ReadingScrollFollower: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {
         let driver = context.coordinator
         driver.layout = layout; driver.sample = sample; driver.highlight = highlight
+        driver.anchor = anchor; driver.state = state
         driver.cachedLine = nil
         driver.focusHeight = CGFloat(focusHeight); driver.reduceMotion = reduceMotion
         driver.start()
@@ -32,8 +40,11 @@ struct ReadingScrollFollower: UIViewRepresentable {
         private var lastTimestamp: CFTimeInterval = 0
         private var preferredRate = 0
         var layout: ReadingLineLayout?
-        var sample: (() -> ReadingSpeechSample?)?
+        var sample: ((TimeInterval) -> ReadingSpeechSample?)?
         var highlight: ((NSRange?) -> Void)?
+        var anchor = UUID()
+        var state: ReadingFollowState?
+        private var fallbackTransition = ReadingFollowMotion.Transition()
         var cachedLine: ReadingTextLine?
         var focusHeight: CGFloat = 0.5
         var reduceMotion = false
@@ -60,7 +71,7 @@ struct ReadingScrollFollower: UIViewRepresentable {
                 preferredRate = rate
                 link.preferredFrameRateRange = CAFrameRateRange(minimum: Float(rate), maximum: Float(rate), preferred: Float(rate))
             }
-            guard let layout, let sample = sample?() else { return }
+            guard let layout, let sample = sample?(max(0, link.targetTimestamp - CACurrentMediaTime())) else { return }
             let character = sample.character
             highlight?(sample.word)
             if scroll == nil {
@@ -73,15 +84,15 @@ struct ReadingScrollFollower: UIViewRepresentable {
             let index = max(0, Int(character))
             if cachedLine.map({ NSLocationInRange(index, $0.characters) }) != true { cachedLine = layout.line(containing: index) }
             guard let scroll, let line = cachedLine else { return }
-            let dt = lastTimestamp > 0 ? link.timestamp - lastTimestamp : link.targetTimestamp - link.timestamp
-            lastTimestamp = link.timestamp
-            let progress = min(1, max(0, (character - Double(line.characters.location)) / Double(max(1, line.characters.length))))
+            let dt = lastTimestamp > 0 ? link.targetTimestamp - lastTimestamp : link.targetTimestamp - link.timestamp
+            lastTimestamp = link.targetTimestamp
+            let pacedCharacter = ReadingLinePace.character(at: sample.seconds, line: line.characters, words: sample.timedWords, sourceOffset: sample.sourceOffset, fallback: character)
+            let progress = min(1, max(0, (pacedCharacter - Double(line.characters.location)) / Double(max(1, line.characters.length))))
             let localY = line.rect.minY + line.rect.height * progress
             let point = marker.convert(CGPoint(x: 0, y: localY), to: scroll)
             let minimum = -scroll.adjustedContentInset.top
             let maximum = max(minimum, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
             let desired = min(maximum, max(minimum, point.y - scroll.bounds.height * focusHeight))
-            let delta = desired - scroll.contentOffset.y
             #if DEBUG
             if PlaybackSmoke.enabled {
                 if probeStart == 0 { probeStart = link.timestamp }
@@ -93,8 +104,10 @@ struct ReadingScrollFollower: UIViewRepresentable {
                 }
             }
             #endif
-            guard abs(delta) > 0.02 else { return }
-            let next = ReadingFollowMotion.nextOffset(current: scroll.contentOffset.y, target: desired, elapsed: dt, reduceMotion: reduceMotion)
+            let next: Double
+            if let state { next = state.transition.offset(current: scroll.contentOffset.y, target: desired, elapsed: dt, anchor: anchor, reduceMotion: reduceMotion) }
+            else { next = fallbackTransition.offset(current: scroll.contentOffset.y, target: desired, elapsed: dt, anchor: anchor, reduceMotion: reduceMotion) }
+            guard abs(next - scroll.contentOffset.y) > 0.001 else { return }
             scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: next), animated: false)
         }
     }
