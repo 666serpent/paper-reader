@@ -1,6 +1,6 @@
 # Validation — 0.5.5 (15)
 
-Checked locally on 2026-12-20 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded; this version has not been installed on the iPhone.
+Checked locally on 2026-12-20 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded. The signed update was installed through Device Hub on the connected iPhone 14 Pro running iOS 27.3; its app list confirmed Paper 0.5.5 (15). Physical interaction review remains pending.
 
 - **iPhone build:** signed Debug arm64 version 0.5.5 (15), generic iPhone destination in native Xcode, succeeded. Code-signature verification passed. Existing bundle identity and library paths are retained.
 - **Swift package suite:** 39 cases, 34 passed, 5 restricted audio-host skips, no failures. The new viewport regression checks upward/downward return directions, a line hidden behind the player, a visible first line, destination visibility at several viewport heights and invalid initial geometry. The 0.5.4 native suite results are recorded below; it was not rerun for this UI feature.
