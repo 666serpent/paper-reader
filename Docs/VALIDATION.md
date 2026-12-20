@@ -1,4 +1,15 @@
-# Validation — 0.5.4 (14)
+# Validation — 0.5.5 (15)
+
+Checked locally on 2026-12-20 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded; this version has not been installed on the iPhone.
+
+- **iPhone build:** signed Debug arm64 version 0.5.5 (15), generic iPhone destination in native Xcode, succeeded. Code-signature verification passed. Existing bundle identity and library paths are retained.
+- **Swift package suite:** 39 cases, 34 passed, 5 restricted audio-host skips, no failures. The new viewport regression checks upward/downward return directions, a line hidden behind the player, a visible first line, destination visibility at several viewport heights and invalid initial geometry. The 0.5.4 native suite results are recorded below; it was not rerun for this UI feature.
+- **Return behavior:** paused TextKit line reporting supplies a one-point scroll anchor at the actual spoken line. A geometry transform publishes only changes to the optional up/down direction, rather than pixel offsets, and is removed while playing. The button occupies an overlay above the player and centers the destination within the remaining visible area. Its action only scrolls the viewport; it does not call seek, Play or change stored progress. Word taps still start at the selected word when paused.
+- **Initial alignment:** when a saved sentence's prepared word alignment first becomes available, the player resolves its initial source character and publishes once while paused. This lets a return target reflect intra-sentence resume rather than only the sentence beginning. Per-word playback state remains unpublished.
+- **Accessibility:** button has a 44-point minimum height, an explicit label/hint and respects Reduce Motion. The existing playback scroll lock and immersive UI remain in place.
+- **Pending device review:** scrolling above/below a paused reading position, returning to the correct line, placement above the glass player, disappearance after returning, custom fonts/rotation and touch/VoiceOver behavior. No device visual or interaction result is claimed yet.
+
+## Long-session fixes — 0.5.4 (14)
 
 Checked locally on 2026-12-20 with Xcode 27.2 and macOS 27.2.1. No simulator runtime was downloaded. The signed update was installed through Device Hub on the connected iPhone 14 Pro running iOS 27.3; its app list confirmed Paper 0.5.4 (14). Launch, the reported passage and subjective scrolling review remain pending.
 

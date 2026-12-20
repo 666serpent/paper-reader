@@ -445,6 +445,12 @@ struct ReadingSpeechSample {
                         pendingStartCharacter = nil; pendingSourceOffset = speech.sourceOffset
                     }
                     prepared.append(Prepared(position: cursor, speech: speech))
+                    // Resolve a saved intra-sentence place once its alignment
+                    // is ready, including before the first Play after launch.
+                    if cursor == position, activeCharacterPosition == nil {
+                        activeCharacterPosition = Double(segment.textRange.location + (speech.words.first?.location ?? 0))
+                        if !playing { objectWillChange.send() }
+                    }
                     renderCursor = successor(cursor)
                     if nodeStarted { schedulePrepared() }
                     else { tryBeginPlayback() }

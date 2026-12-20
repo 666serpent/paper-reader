@@ -3,6 +3,20 @@ import AppKit
 @testable import ReaderCore
 
 final class ReadingLineLayoutTests: XCTestCase {
+    func testReadingPlaceVisibilityAccountsForPlayerAndReturnDestination() {
+        XCTAssertEqual(ReadingViewport.returnDirection(lineMidY: -20, height: 700, bottomObstruction: 200), .up)
+        XCTAssertEqual(ReadingViewport.returnDirection(lineMidY: 550, height: 700, bottomObstruction: 200), .down)
+        XCTAssertNil(ReadingViewport.returnDirection(lineMidY: 7, height: 700, bottomObstruction: 200))
+        XCTAssertNil(ReadingViewport.returnDirection(lineMidY: 300, height: 700, bottomObstruction: 200))
+        for height in [480.0, 700.0, 900.0] {
+            let obstruction = 220.0
+            let destination = height * ReadingViewport.returnAnchor(height: height, bottomObstruction: obstruction)
+            XCTAssertNil(ReadingViewport.returnDirection(lineMidY: destination, height: height, bottomObstruction: obstruction))
+            XCTAssertLessThan(destination, height - obstruction)
+        }
+        XCTAssertNil(ReadingViewport.returnDirection(lineMidY: .nan, height: 700, bottomObstruction: 200))
+        XCTAssertEqual(ReadingViewport.returnAnchor(height: 0, bottomObstruction: 200), 0.5)
+    }
     func testWordHitTestingUsesGlyphsAndUnicodeSourceOffsets() throws {
         try MainActor.assumeIsolated {
             let layout = ReadingLineLayout()

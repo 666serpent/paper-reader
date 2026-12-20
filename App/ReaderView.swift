@@ -15,6 +15,7 @@ struct ReaderView: View {
     @ViewState private var focusedLine: FocusedReadingLine?
     @ViewState private var lastReplaySwipeTime: TimeInterval?
     @ViewState private var controlsHeight: CGFloat = 0
+    @ViewState private var readingReturnDirection: ReadingReturnDirection?
     #if os(iOS)
     @ViewState private var followState = ReadingFollowState()
     #endif
@@ -105,10 +106,17 @@ struct ReaderView: View {
                         } else {
                             paragraph(block)
                                 .overlay(alignment: .topLeading) {
-                                    if let focus = focusedLine, focus.blockID == block.id {
+                                    if controlsVisible, let focus = focusedLine, focus.blockID == block.id, player.activeBlockID == block.id {
                                         VStack(spacing: 0) {
                                             Color.clear.frame(height: max(0, focus.line.rect.midY))
                                             Color.clear.frame(width: 1, height: 1).id(focus.id)
+                                                .onGeometryChange(for: ReadingReturnDirection?.self) { geometry in
+                                                    ReadingViewport.returnDirection(lineMidY: geometry.frame(in: .named("readerViewport")).midY,
+                                                                                    height: height, bottomObstruction: controlsHeight + 8)
+                                                } action: { direction in
+                                                    guard !player.playing, focusedLine?.blockID == block.id, player.activeBlockID == block.id else { return }
+                                                    readingReturnDirection = direction
+                                                }
                                             Spacer(minLength: 0)
                                         }.allowsHitTesting(false).accessibilityHidden(true)
                                     }
@@ -124,7 +132,30 @@ struct ReaderView: View {
                 }.padding(.horizontal, store.appearance.margins).padding(.bottom, max(250, height * 0.9)).frame(maxWidth: 700).frame(maxWidth: .infinity)
             }
         }
+        .coordinateSpace(name: "readerViewport")
         .background(background)
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+            if controlsVisible, controlsHeight > 0, let direction = readingReturnDirection, focusedLine?.blockID == player.activeBlockID {
+                Button {
+                    guard let focus = focusedLine else { return }
+                    let anchor = ReadingViewport.returnAnchor(height: height, bottomObstruction: controlsHeight + 8)
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
+                        proxy.scrollTo(focus.id, anchor: UnitPoint(x: 0.5, y: anchor))
+                    }
+                } label: {
+                    Label("Back to reading", systemImage: direction == .up ? "arrow.up" : "arrow.down")
+                        .font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(ReaderControlButtonStyle()).readingGlass()
+                .accessibilityLabel("Back to current reading line")
+                .accessibilityHint("Returns to your place without starting narration")
+                .padding(.bottom, controlsHeight + 12)
+                .transition(.opacity)
+            }
+            }.animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: readingReturnDirection)
+        }
         .scrollDisabled(player.playing)
         .scrollIndicators(player.playing ? .hidden : .automatic)
         .contentShape(Rectangle())
@@ -147,6 +178,7 @@ struct ReaderView: View {
         .accessibilityAction(named: Text("Pause or resume narration")) { player.toggle() }
         .onChange(of: focusedLine) { _, _ in centerSpokenLine(proxy) }
         .onChange(of: player.playing) { _, active in
+            readingReturnDirection = nil
             if active { centerSpokenLine(proxy) }
             else {
                 lastReplaySwipeTime = nil
@@ -154,6 +186,9 @@ struct ReaderView: View {
                 followState.reset()
                 #endif
             }
+        }
+        .onChange(of: player.position) { _, _ in
+            if focusedLine?.blockID != player.activeBlockID { focusedLine = nil; readingReturnDirection = nil }
         }
         .onChange(of: height) { _, _ in centerSpokenLine(proxy) }
         .onChange(of: player.activeBlockID) { _, id in
@@ -175,7 +210,7 @@ struct ReaderView: View {
                           appearance: store.appearance, textColor: store.pageText, heading: block.kind == .heading,
                           highlight: store.highlightWords && player.activeBlockID == block.id ? player.activeWordRange : nil,
                           highlightColor: store.highlightColor.opacity(0.48),
-                          focusCharacter: focusCharacter(in: block),
+                          focusCharacter: player.playing ? nil : focusCharacter(in: block),
                           onWordTap: { word in
                               if player.playing { player.pause(); return }
                               if let word { player.readWord(in: block.id, at: word.location) }
@@ -185,11 +220,9 @@ struct ReaderView: View {
                           following: player.playing && player.activeBlockID == block.id,
                           highlightsFollowingWord: store.highlightWords,
                           reduceMotion: reduceMotion) { line in
-            #if !os(iOS)
-            guard player.activeBlockID == block.id else { return }
+            guard !player.playing, player.activeBlockID == block.id else { return }
             let focus = FocusedReadingLine(blockID: block.id, line: line)
             if focusedLine != focus { focusedLine = focus }
-            #endif
         }
         #else
         text(block)

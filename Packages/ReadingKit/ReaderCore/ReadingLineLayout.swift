@@ -11,6 +11,23 @@ public struct ReadingTextLine: Equatable {
     public let rect: CGRect
 }
 
+public enum ReadingReturnDirection: Equatable, Sendable { case up, down }
+
+public enum ReadingViewport {
+    public static func returnDirection(lineMidY: Double, height: Double, bottomObstruction: Double) -> ReadingReturnDirection? {
+        guard lineMidY.isFinite, height.isFinite, height > 0, bottomObstruction.isFinite else { return nil }
+        let visibleBottom = max(0, height - max(0, bottomObstruction))
+        if lineMidY < 0 { return .up }
+        if lineMidY > visibleBottom { return .down }
+        return nil
+    }
+    /// Center the destination in the space above the paused player panel.
+    public static func returnAnchor(height: Double, bottomObstruction: Double) -> Double {
+        guard height.isFinite, height > 0, bottomObstruction.isFinite else { return 0.5 }
+        return min(0.5, max(0, (height - max(0, bottomObstruction)) / height * 0.5))
+    }
+}
+
 /// The same TextKit layout is used for drawing the paragraph and locating its
 /// spoken line. No character-width or word-count approximation is involved.
 @MainActor public final class ReadingLineLayout {

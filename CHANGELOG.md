@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.5.5 (15) — 2026-12-20
+
+- Added a Back to reading glass button above the paused player when the current reading line is outside the visible area. Its arrow points toward the line; player occlusion is included in visibility checks.
+- Returning scrolls to the actual TextKit line without changing the saved reading position or starting playback. Word taps retain their existing reading behavior. Motion follows Reduce Motion and visibility observation is inactive during narration.
+- Resolve the saved intra-sentence character once prepared word alignment becomes available, including before the first Play after launch.
+
 ## 0.5.4 (14) — 2026-12-20
 
 - Removed paragraph long-press selection/context menus. Word taps still start speech while paused; bookmarking is available from the book title's Chapters sheet.
