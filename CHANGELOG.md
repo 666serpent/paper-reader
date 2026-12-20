@@ -7,7 +7,8 @@
 - Replaced perpetual follow-target easing with steady line pacing and finite 220 ms paragraph/seek transitions shared across paragraph views. Display updates use target presentation timestamps and a bounded audio-clock projection; maximum-refresh requests are retained.
 - Prevented boundary-only two-token inputs from reaching the Core ML model. Segments with no encodable phonemes advance safely; actual synthesis failures still surface normally.
 - Replaced file-by-file 500 MB trimming with paired LRU eviction: 256 MiB high-water / 192 MiB low-water budgets, access timestamps, startup/write maintenance and disk-pressure cleanup. Incomplete/corrupt entries are repaired or regenerated; cache write failures no longer abort narration. Manual clearing preserves queued playback.
-- Renewed the expired local provisioning profile while building. The prepared profile expires December 27; installation and updated-iOS review await the phone connection.
+- Renewed the expired local provisioning profile while building. The prepared profile expires December 27.
+- Installed the signed update on iPhone 14 Pro running iOS 27.3; Device Hub confirmed Paper 0.5.4 (14). Launch, passage playback and motion review remain pending.
 
 ## Planning — 2026-12-13
 
