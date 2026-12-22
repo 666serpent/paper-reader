@@ -13,14 +13,7 @@ import UIKit
     nonisolated static var enabled: Bool { ProcessInfo.processInfo.arguments.contains("--playback-smoke") || ProcessInfo.processInfo.arguments.contains("--memory-profile") || ProcessInfo.processInfo.arguments.contains("--compute-plan") }
     private static var started = false
     nonisolated static func memoryMiB() -> UInt64 {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        return result == KERN_SUCCESS ? info.phys_footprint / 1_048_576 : 0
+        UsageSample.memoryMiB()
     }
     static func run(store: ReaderStore, player: SpeechPlayer) async {
         guard enabled, !started else { return }

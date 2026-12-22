@@ -6,6 +6,8 @@ DerivedData/
 *.xcuserstate
 LocalSigning.xcconfig
 BUILD-STATUS.txt
+usage-v1.json
+paper-usage*.json
 *.ipa
 *.xcarchive/
 *.mobileprovision

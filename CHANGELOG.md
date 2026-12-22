@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.7.0 (18) — 2026-12-22
+
+- Added Settings → Activity → Usage with Today, 7 days and 30 days views. Menus, the open page and visible narration each count separately. Locking or leaving Paper stops screen-time tracking.
+- Added optional focus details with 60/120 Hz preference totals, CPU time, sampled RAM and phone-wide heat and battery indicators. The log uses state changes and existing playback saves without a new timer.
+- Added local history clearing and a shareable daily summary with app versions. Book details, exact session times and raw battery levels stay out of the report.
+- Documented earlier iPhone memory measurements and their limits in [Validation](Docs/VALIDATION.md#iphone-memory-history). Verified the signed package on the Mac. Device installation and everyday measurements are pending.
+
 ## 0.6.1 (17) — 2026-12-22
 
 - Stop following the text during preparation, in menus and outside the active reader. The 60/120 Hz preference applies during visible narration even with Keep screen awake turned off.

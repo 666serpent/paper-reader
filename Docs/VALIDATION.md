@@ -1,4 +1,26 @@
-# Validation — 0.6.1 (17)
+# Validation — 0.7.0 (18)
+
+Checked on the Mac on 2026-12-22 with Xcode 27.2. The generic iPhone Debug build passed strict signature verification. The local IPA passed ZIP integrity, version, bundle identifier and all 38 model checksum checks. The last confirmed phone installation remains 0.6.0 (16).
+
+- All 49 Swift package tests passed, including six usage tests. All 33 cases in the overlapping Xcode audio suite and 14 document and storage checks passed.
+- Controlled-clock tests covered menu and reader classification, duplicate notifications, open snapshots, pause and lock transitions, background audio exclusion, unplugged readings, thermal transitions, CPU deltas and maximum sampled footprint. Other cases included midnight, a 23-hour day, wall-clock changes, storage failures, reopening, version changes, clearing and 30-day pruning.
+- The log takes a sample when a mode or device state changes and when refreshed. During playback the existing listening-time save path also checks for a five-minute checkpoint. There is no separate sampling timer. Durations use a monotonic clock. CPU and battery changes spanning midnight are apportioned by elapsed time. An unexpected termination can lose the current open interval.
+- The phone still needs an installation and a few days of ordinary use. No real-world battery cost, long-session memory result, actual frame cadence or processor placement has been measured for this build.
+
+## iPhone memory history
+
+These are physical iPhone 14 Pro observations. The tests used different workloads and iOS versions. They document what happened in each run, so a percentage saving cannot be inferred.
+
+| Version | Workload and metric | Observation |
+| --- | --- | --- |
+| 0.4.1 (7) | Previously failing passage with Nicole at 2.5×, 500 ms process-footprint samples | 1,590 MiB highest periodic sample. A separate render-start sample reached 1,593 MiB. |
+| 0.5.5 (15) | 61-second Instruments Allocations recording | 738.98 MiB persistent heap and anonymous VM. This metric cannot be compared directly with process footprint. |
+| 0.6.0 (16) | Final generated-text playback with a speed change and both refresh preferences, 500 ms process-footprint samples | 1,016 MiB highest sample, about 594–606 MiB before stopping, 237 MiB immediately after stopping and unloading, then 49 MiB. |
+| 0.6.1 (17) and 0.7.0 (18) | Mac verification only | No iPhone RAM measurements yet. |
+
+For a controlled comparison, replay the same passage, voice, speed and cache state on the same OS with the same sampling cadence and post-stop delay. The sparse daily samples in Usage can flag a trend but can miss short spikes. Keep them separate from the 500 ms harness and Instruments results. The full post-change Instruments analysis is still open.
+
+## 0.6.1 (17)
 
 Checked on the Mac on 2026-12-22 with Xcode 27.2. The signed generic iPhone Debug build passed strict signature verification. Archive checks covered the version, bundle identity, ZIP integrity and all 38 pinned model files. The last confirmed phone installation remains 0.6.0 (16).
 

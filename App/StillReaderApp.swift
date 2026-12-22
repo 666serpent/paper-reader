@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 // Explicitly use the property-wrapper form across SwiftUI SDK versions.
 typealias ViewState<Value> = SwiftUI.State<Value>
@@ -21,7 +24,18 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                     #endif
                 }
                 .onOpenURL { url in Task { await store.importFile(url) } }
-                .onChange(of: scenePhase) { _, phase in if phase != .active { player.saveReadingPlace(); player.flushListening(); store.flush() } }
+                .onChange(of: scenePhase, initial: true) { previous, phase in
+                    store.usage.setForeground(phase == .active)
+                    if previous == .active, phase != .active {
+                        player.saveReadingPlace(); player.flushListening(); store.flush()
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
+                    .receive(on: RunLoop.main)) { _ in store.usage.deviceStateChanged() }
+                #if os(iOS)
+                .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification)
+                    .receive(on: RunLoop.main)) { _ in store.usage.deviceStateChanged() }
+                #endif
                 #if os(macOS)
                 .frame(minWidth: 430, minHeight: 760)
                 #endif

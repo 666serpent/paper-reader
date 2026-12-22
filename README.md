@@ -2,7 +2,7 @@
 
 A personal, native iPhone reader that reads your books aloud, entirely on the device. SwiftUI navigation, system tabs and Liquid Glass on iOS 26, with a quiet fullscreen reading surface. No bookstore tab, account or speech subscription.
 
-**Current version 0.6.1 (17).** Paper was previously called Still. The existing installation keeps its bundle identifier and storage locations so an update preserves the library.
+**Current version 0.7.0 (18).** Paper was previously called Still. The existing installation keeps its bundle identifier and storage locations so an update preserves the library.
 
 <p><img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="Paper: a folded sheet with a highlighted line on charcoal"></p>
 
@@ -22,6 +22,9 @@ A personal, native iPhone reader that reads your books aloud, entirely on the de
 - Offline, procedural Fireplace, Rain, Storm, Winter Wind and Coast ambience. No sample downloads; one short loop is held in memory. Ambience keeps its own speed when narration changes.
 - Speech audio uses a disposable cache capped at 256 MiB, evicting least recently used audio/timing pairs down to 192 MiB when needed. Startup/write maintenance repairs incomplete entries and can free more cached audio under disk pressure. Corrupt entries are regenerated; failed disk writes do not abort ready narration. Scheduled PCM stays in memory, so automatic eviction and manual cache clearing do not stop playback.
 - Listening hours and finished-book count in Settings. Time counts audible playback, including replays, excluding preparation and pauses.
+- **Settings → Activity → Usage** shows time in menus, on an open page without narration, and in focus mode. Choose Today, 7 days or 30 days. Locking the phone or leaving Paper stops screen-time tracking even when audio continues. Pull down to refresh.
+- **Focus details** shows time by selected refresh rate, Paper CPU time and the highest sampled RAM footprint, plus phone-wide heat and approximate unplugged battery change. Samples are event-based and can miss brief peaks. The report records the selected rate even if iOS reduces the actual frame rate.
+- Daily totals live on this device for up to 30 days. **Share usage report** exports the selected period, excluding book information and session timestamps. **Clear usage history** leaves the library and lifetime listening time alone.
 
 Pace is calibrated from at least 40 rendered words, or the end of a shorter book, then saved per book and voice. `WPM = 60 × sample words ÷ source audio seconds × playback speed`. After calibration it stays stable until you change speed or voice. Remaining time uses all remaining words through the end of the book, divided by that saved pace. Until calibration completes, the UI says **Measuring pace**. Estimates do not render the entire book ahead of time.
 

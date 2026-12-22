@@ -65,6 +65,7 @@ struct SettingsView: View {
         Form {
             ReadingSettingsSections(bookID: nil)
             Section("Activity") {
+                NavigationLink { UsageView(log: store.usage) } label: { SettingsRow("Usage", symbol: "chart.bar") }
                 LabeledContent("Listening time", value: listeningTime)
                 LabeledContent("Books finished", value: "\(store.books.filter(\.finished).count)")
             }

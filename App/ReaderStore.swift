@@ -98,6 +98,7 @@ actor LibraryWriter {
         highlightHex = String(format: "%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
     }
     let repository: LibraryRepository
+    let usage: UsageLog
     private let writer = LibraryWriter()
     private var saveTask: Task<Void, Never>?
 
@@ -105,9 +106,14 @@ actor LibraryWriter {
         importedFonts = ReaderFonts.shared.load()
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         var location = ProcessInfo.processInfo.environment["STILL_DATA_DIRECTORY"].map { URL(fileURLWithPath: $0) } ?? support.appendingPathComponent("StillReader/Library")
+        var logUsage = libraryDirectory == nil && ProcessInfo.processInfo.environment["STILL_DATA_DIRECTORY"] == nil
         #if DEBUG
-        if PlaybackSmoke.enabled { location = support.appendingPathComponent("StillReader/PlaybackSmoke") }
+        if PlaybackSmoke.enabled {
+            location = support.appendingPathComponent("StillReader/PlaybackSmoke")
+            logUsage = false
+        }
         #endif
+        usage = UsageLog(file: logUsage ? support.appendingPathComponent("StillReader/Usage/usage-v1.json") : nil)
         repository = try! LibraryRepository(directory: libraryDirectory ?? location)
         var loaded = true
         do { books = try repository.load() } catch { loaded = false; self.error = "Your library couldn’t be loaded: \(error.localizedDescription)" }
@@ -128,6 +134,7 @@ actor LibraryWriter {
         if PlaybackSmoke.enabled { return }
         #endif
         UserDefaults.standard.set(listeningSeconds, forKey: "totalListeningSeconds")
+        usage.checkpointIfNeeded()
     }
     func importFont(_ url: URL) {
         do { let names = try ReaderFonts.shared.add(url); importedFonts = ReaderFonts.shared.load(); if let name = names.first { appearance.fontName = name } }

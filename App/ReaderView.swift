@@ -29,12 +29,17 @@ struct ReaderView: View {
     private var book: Book? { store.book(bookID) }
     private var controlsVisible: Bool { !player.playing }
     private var background: Color { store.pageBackground }
+    private var showingPage: Bool { readerVisible && store.selectedBook == bookID }
+    private var covered: Bool { contents || voices || options || speedOptions || imageData != nil || player.error != nil || store.error != nil }
+    private var usageMode: UsageMode {
+        .reader(visible: showingPage, covered: covered, following: screenPolicy.followsPlayback, rate: store.readingRefreshRate)
+    }
     private var screenPolicy: ReadingScreenPolicy {
         ReadingScreenPolicy(keepAwake: store.keepAwake,
-                            readerVisible: readerVisible && store.selectedBook == bookID && player.bookID == bookID,
+                            readerVisible: showingPage && player.bookID == bookID,
                             sceneActive: scenePhase == .active,
                             playing: player.playing, preparing: player.generating,
-                            menuPresented: contents || voices || options || speedOptions || imageData != nil || player.error != nil || store.error != nil)
+                            menuPresented: covered)
     }
     var body: some View {
         NavigationStack {
@@ -78,8 +83,10 @@ struct ReaderView: View {
         .task { player.load(bookID) }
         .onAppear { readerVisible = true; updateAwake() }
         .onChange(of: screenPolicy.staysAwake) { _, _ in updateAwake() }
+        .onChange(of: usageMode, initial: true) { _, mode in store.usage.show(mode) }
         .onDisappear {
             readerVisible = false
+            store.usage.show(.menus)
             player.saveReadingPlace()
             player.flushListening()
             store.flush()

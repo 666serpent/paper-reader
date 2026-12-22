@@ -1,6 +1,14 @@
 # Next working session
 
-Recorded 2026-12-13. Planning and source research only: no app code, version, audio assets or phone installation changes are authorized by this planning request. Installed baseline: Paper 0.5.3 (13).
+## Review normal use after 0.7.0 (18) is installed
+
+The 2026-12-22 Mac build is signed and packaged. The last confirmed phone installation is 0.6.0 (16). Install the new version over the existing app on request. The log begins with the update and has no historical data from older builds.
+
+After a couple of days of use, include a short usage assessment in the next Paper session. Use Settings → Activity → Usage → Share usage report or, when working with the connected phone, read only the aggregate file at `Library/Application Support/StillReader/Usage/usage-v1.json` in the app data container. Keep private usage outside the repository. No book contents or entire container export are needed.
+
+Compare menu, open-page and focus time. For each refresh preference with enough data, compare CPU seconds per focus minute, high-thermal time, highest RAM sample and battery points per observed unplugged hour. Flag sparse readings and mixed-version days. Battery and heat are phone-wide and the selected refresh rate can differ from delivered frames. Check for plausible trends and avoid attributing a change to the Neural Engine or declaring a leak from these numbers. See [the measurement history](VALIDATION.md#iphone-memory-history).
+
+The original 2026-12-13 planning notes below are historical. The later development requests supersede that session’s planning-only scope.
 
 ## Mac follow-up on 2026-12-22
 
