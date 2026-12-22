@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import MediaPlayer
 import CryptoKit
+import CoreML
 import KokoroCoreML
 import ReaderCore
 
@@ -25,6 +26,28 @@ struct RenderedSpeech: @unchecked Sendable {
 actor SpeechWorker {
     private var engine: KokoroEngine?
     private var british = false
+    private var idleUnload: Task<Void, Never>?
+    private var computeUnits: MLComputeUnits {
+        #if targetEnvironment(simulator)
+        return .cpuOnly
+        #else
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--speech-cpu-only") { return .cpuOnly }
+        #endif
+        return .cpuAndNeuralEngine
+        #endif
+    }
+    private func scheduleIdleUnload() {
+        idleUnload?.cancel()
+        idleUnload = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            await self?.releaseModels()
+        }
+    }
+    func releaseModels() {
+        idleUnload?.cancel(); idleUnload = nil
+        engine = nil
+    }
     let directory: URL
     let cache: URL
     private let diskCache: SpeechAudioCache
@@ -34,14 +57,21 @@ actor SpeechWorker {
         #else
         directory = Bundle.main.url(forResource: "Models", withExtension: nil)!
         #endif
-        cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("StillReader/Audio")
+        var cacheFolder = "StillReader/Audio"
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--memory-profile") { cacheFolder = "StillReader/ProfileAudio/\(UUID().uuidString)" }
+        #endif
+        cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(cacheFolder)
         diskCache = SpeechAudioCache(directory: cache)
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
     }
     func render(text: String, voice: String) throws -> RenderedSpeech {
+        return try autoreleasepool { try renderPooled(text: text, voice: voice) }
+    }
+    private func renderPooled(text: String, voice: String) throws -> RenderedSpeech {
         try Task.checkCancellation()
         // Speed is applied by the audio engine, so changing it reuses every buffer.
-        let key = SHA256.hash(data: Data("aligned-v3|\(voice)|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = SHA256.hash(data: Data("aligned-v4-\(computeUnits.rawValue)|\(voice)|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
         if let entry = diskCache.entry(for: key) {
             do {
                 let words = try JSONDecoder().decode([WordTiming].self, from: Data(contentsOf: entry.metadata))
@@ -59,10 +89,14 @@ actor SpeechWorker {
                 return RenderedSpeech(buffer: buffer, words: words)
             } catch { diskCache.remove(key) }
         }
+        // Cache hits must not extend model residency. Only real synthesis
+        // cancels/restarts this timer; cached PCM needs no model instances.
+        idleUnload?.cancel()
+        defer { scheduleIdleUnload() }
         let accent = voice.hasPrefix("b")
         if engine == nil || accent != british {
             engine = nil
-            engine = try KokoroEngine(modelDirectory: directory, forceCPU: true, british: accent)
+            engine = try KokoroEngine(modelDirectory: directory, computeUnits: computeUnits, british: accent)
             british = accent
         }
         #if DEBUG
@@ -87,7 +121,8 @@ actor SpeechWorker {
     }
     func prepare() throws {
         diskCache.trim()
-        if engine == nil { engine = try KokoroEngine(modelDirectory: directory, forceCPU: true) }
+        // Opening the library needs no ML models. Load lazily on the first
+        // uncached sentence; cached narration can play without loading them.
     }
     func clear() throws {
         try diskCache.clear()
@@ -135,6 +170,7 @@ struct ReadingSpeechSample {
     private var interruptionObserver: NSObjectProtocol?
     private var routeObserver: NSObjectProtocol?
     private var configurationObserver: NSObjectProtocol?
+    private var memoryObserver: NSObjectProtocol?
     private struct Prepared {
         let position: ReadingPosition
         let speech: RenderedSpeech
@@ -182,19 +218,36 @@ struct ReadingSpeechSample {
         configurationObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.nodeStarted, !self.audio.isRunning else { return }
+                #if DEBUG
+                if PlaybackSmoke.enabled { print("PAPER_AUDIO_EVENT: configuration changed; preparing explicit resume") }
+                #endif
                 // A hardware format change invalidates scheduled node buffers.
                 // Keep the place and prepare it again for an explicit resume.
                 self.stop(); self.renderCursor = self.validPosition(self.position); self.fillBuffer()
             }
         }
         #if os(iOS)
+        memoryObserver = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.segmentCache.removeAll()
+                // The worker serializes this after any active prediction.
+                // Queued PCM and source position remain owned by the player.
+                await self.worker.releaseModels()
+            }
+        }
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [weak self] _ in Task { @MainActor in self?.play() }; return .success }
         center.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.pause() }; return .success }
         center.togglePlayPauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.toggle() }; return .success }
         center.nextTrackCommand.addTarget { [weak self] _ in Task { @MainActor in self?.skip(1) }; return .success }
         center.previousTrackCommand.addTarget { [weak self] _ in Task { @MainActor in self?.skip(-1) }; return .success }
-        interruptionObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.pause() } }
+        interruptionObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in
+            #if DEBUG
+            if PlaybackSmoke.enabled { print("PAPER_AUDIO_EVENT: session interruption") }
+            #endif
+            self?.pause()
+        } }
         routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
             Task { @MainActor in self?.pause() }

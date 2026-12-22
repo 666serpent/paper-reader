@@ -12,8 +12,9 @@ https://github.com/Jud/kokoro-coreml/releases/tag/models-2026-03-23
 Apache License 2.0. Full license: Vendor/Kokoro-LICENSE.
 Local modifications: removed runtime model downloader; added British phonemizer
 selection, a dedicated synthesis thread, model-derived word timing and a 96-token
-iOS prediction limit; matched model-loader priority to synthesis; made CPU-only
-execution the default; rejected boundary-only token inputs before Core ML.
+iOS prediction limit; matched model-loader priority to synthesis; added configurable CPU/Neural Engine
+execution with CPU fallback; rejected boundary-only token inputs before Core ML;
+added prediction signposts and autorelease scopes.
 Only 28 English voice packs shipped.
 
 English phonemizer derived from MisakiSwift by mlalma

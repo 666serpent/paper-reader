@@ -1,4 +1,4 @@
-// Modified for Paper: bundled models, CPU-only inference, British phonemizer,
+// Modified for Paper: bundled models, configurable CPU/Neural Engine inference, British phonemizer,
 // dedicated synthesis thread, word timing, bounded mobile inference and minimum input guards.
 // Upstream license retained.
 @preconcurrency import AVFoundation
@@ -136,6 +136,7 @@ public final class KokoroEngine: @unchecked Sendable {
 
     private static let logger = Logger(
         subsystem: "com.kokorocoreml", category: "KokoroEngine")
+    private static let predictionLog = OSLog(subsystem: "app.paper.reader", category: .pointsOfInterest)
 
     // Shared for the process so switching accents doesn't create idle workers.
     private static let synthesisThread = SynthesisThread()
@@ -164,17 +165,18 @@ public final class KokoroEngine: @unchecked Sendable {
     /// Returns immediately — models load and warm up in the background.
     /// Synthesis calls block until loading completes. Check ``isReady``
     /// to know when warmup is fully done.
-    /// When `true`, forces all CoreML models to run on CPU only.
-    /// Required for iOS Simulator where GPU compute produces garbage output.
-    private let forceCPU: Bool
+    /// Keep the legacy forceCPU argument for clients; explicit computeUnits
+    /// applies to both stages. Core ML chooses supported operations on each unit.
+    private let computeUnits: MLComputeUnits
 
     public init(
         modelDirectory: URL,
         phonemizer: (any Phonemizer)? = nil,
         forceCPU: Bool = true,
+        computeUnits: MLComputeUnits? = nil,
         british: Bool = false
     ) throws {
-        self.forceCPU = forceCPU
+        self.computeUnits = computeUnits ?? (forceCPU ? .cpuOnly : .all)
         guard ModelManager.modelsAvailable(at: modelDirectory) else {
             throw KokoroError.modelsNotAvailable(modelDirectory)
         }
@@ -198,7 +200,7 @@ public final class KokoroEngine: @unchecked Sendable {
 
         let engine = self
         let thread = Thread {
-            engine.loadAndWarmUp(frontendURL: fePath, backendURL: bePath)
+            autoreleasepool { engine.loadAndWarmUp(frontendURL: fePath, backendURL: bePath) }
         }
         thread.stackSize = 8 * 1024 * 1024
         thread.qualityOfService = .userInitiated
@@ -547,9 +549,19 @@ public final class KokoroEngine: @unchecked Sendable {
     /// Frontend warmup overlaps with backend GPU shader compilation.
     private func loadAndWarmUp(frontendURL: URL, backendURL: URL) {
         let feConfig = MLModelConfiguration()
-        feConfig.computeUnits = .cpuOnly
+        feConfig.computeUnits = computeUnits
         let beConfig = MLModelConfiguration()
-        beConfig.computeUnits = forceCPU ? .cpuOnly : .all
+        beConfig.computeUnits = computeUnits
+
+        func load(_ url: URL, configuration: MLModelConfiguration) throws -> MLModel {
+            do { return try MLModel(contentsOf: url, configuration: configuration) }
+            catch {
+                guard configuration.computeUnits == .cpuAndNeuralEngine else { throw error }
+                Self.logger.warning("CPU + Neural Engine load failed; retrying this model on CPU: \(error.localizedDescription)")
+                let fallback = MLModelConfiguration(); fallback.computeUnits = .cpuOnly
+                return try MLModel(contentsOf: url, configuration: fallback)
+            }
+        }
 
         // Start backend on a separate thread (GPU shader compilation is the slow part)
         var loadedBE: MLModel?
@@ -558,7 +570,7 @@ public final class KokoroEngine: @unchecked Sendable {
 
         let beThread = Thread {
             do {
-                loadedBE = try MLModel(contentsOf: backendURL, configuration: beConfig)
+                loadedBE = try autoreleasepool { try load(backendURL, configuration: beConfig) }
             } catch {
                 beError = error
             }
@@ -571,7 +583,7 @@ public final class KokoroEngine: @unchecked Sendable {
         // Load frontend on this thread
         let loadedFE: MLModel
         do {
-            loadedFE = try MLModel(contentsOf: frontendURL, configuration: feConfig)
+            loadedFE = try load(frontendURL, configuration: feConfig)
         } catch {
             beSem.wait()
             _loadCondition.lock()
@@ -804,6 +816,9 @@ public final class KokoroEngine: @unchecked Sendable {
         defer { synthesizeLock.unlock() }
 
         let n = tokenIds.count
+        let signpost = OSSignpostID(log: Self.predictionLog)
+        os_signpost(.begin, log: Self.predictionLog, name: "Kokoro prediction", signpostID: signpost, "tokens=%d", n)
+        defer { os_signpost(.end, log: Self.predictionLog, name: "Kokoro prediction", signpostID: signpost) }
 
         // Create tensors at exact token count — no padding
         let inputIds = try MLMultiArray(shape: [1, n as NSNumber], dataType: .int32)
@@ -826,7 +841,7 @@ public final class KokoroEngine: @unchecked Sendable {
             phasePtr[i] = Float.random(in: 0..<(2 * .pi))
         }
 
-        // --- Frontend (CPU) ---
+        // --- Frontend (configured compute units) ---
         let frontendInput = try MLDictionaryFeatureProvider(dictionary: [
             Feature.inputIds: MLFeatureValue(multiArray: inputIds),
             Feature.attentionMask: MLFeatureValue(multiArray: mask),
@@ -845,7 +860,7 @@ public final class KokoroEngine: @unchecked Sendable {
             throw KokoroError.inferenceFailed("Missing frontend outputs")
         }
 
-        // --- Backend (GPU) ---
+        // --- Backend (configured compute units) ---
         MLArrayHelpers.fillStyleArray(from: styleVector, into: sContent, dim: Self.sContentDim)
 
         let backendInput = try MLDictionaryFeatureProvider(dictionary: [

@@ -1,6 +1,20 @@
 import Foundation
 
-/// Refresh-rate independent following at the display's maximum cadence.
+public enum ReadingRefreshRate: Int, CaseIterable, Identifiable, Sendable {
+    case standard = 60, proMotion = 120
+    public var id: Int { rawValue }
+    public var title: String { "\(rawValue) Hz" }
+}
+
+public enum ReadingScreenPolicy {
+    /// An open page or background audio must never keep the screen awake.
+    public static func staysAwake(enabled: Bool, readerVisible: Bool, sceneActive: Bool,
+                                  playing: Bool, preparing: Bool, menuPresented: Bool) -> Bool {
+        enabled && readerVisible && sceneActive && playing && !preparing && !menuPresented
+    }
+}
+
+/// Refresh-rate independent following driven by actual display callbacks.
 public enum ReadingFollowMotion {
     /// Follow the timed trajectory directly. Only initial positioning, a seek
     /// or a paragraph change needs a finite ease; no perpetual trailing spring.
@@ -23,8 +37,8 @@ public enum ReadingFollowMotion {
             return target + correction * remaining
         }
     }
-    public static func preferredRate(displayMaximum: Int) -> Int {
-        max(30, displayMaximum)
+    public static func preferredRate(displayMaximum: Int, selection: ReadingRefreshRate = .proMotion) -> Int {
+        min(max(1, displayMaximum), selection.rawValue)
     }
 }
 

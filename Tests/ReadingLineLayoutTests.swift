@@ -3,6 +3,17 @@ import AppKit
 @testable import ReaderCore
 
 final class ReadingLineLayoutTests: XCTestCase {
+    func testAutoLockIsRestoredOutsideActiveFocusedNarration() {
+        XCTAssertTrue(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: true, sceneActive: true, playing: true, preparing: false, menuPresented: false))
+        // Paused/expired sleep timer, library/background audio, menus,
+        // inactive scene, preparation and an explicit off preference.
+        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: true, sceneActive: true, playing: false, preparing: false, menuPresented: false))
+        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: false, sceneActive: true, playing: true, preparing: false, menuPresented: false))
+        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: true, sceneActive: true, playing: true, preparing: false, menuPresented: true))
+        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: true, sceneActive: false, playing: true, preparing: false, menuPresented: false))
+        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: true, sceneActive: true, playing: true, preparing: true, menuPresented: false))
+        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: false, readerVisible: true, sceneActive: true, playing: true, preparing: false, menuPresented: false))
+    }
     func testReadingPlaceVisibilityAccountsForPlayerAndReturnDestination() {
         XCTAssertEqual(ReadingViewport.returnDirection(lineMidY: -20, height: 700, bottomObstruction: 200), .up)
         XCTAssertEqual(ReadingViewport.returnDirection(lineMidY: 550, height: 700, bottomObstruction: 200), .down)
@@ -52,6 +63,9 @@ final class ReadingLineLayoutTests: XCTestCase {
         XCTAssertGreaterThan(follow(rate: 60), 99)
         XCTAssertEqual(ReadingFollowMotion.preferredRate(displayMaximum: 120), 120)
         XCTAssertEqual(ReadingFollowMotion.preferredRate(displayMaximum: 60), 60)
+        XCTAssertEqual(ReadingFollowMotion.preferredRate(displayMaximum: 120, selection: .standard), 60)
+        XCTAssertEqual(ReadingFollowMotion.preferredRate(displayMaximum: 60, selection: .proMotion), 60)
+        XCTAssertEqual(ReadingFollowMotion.preferredRate(displayMaximum: 30, selection: .proMotion), 30)
         var transition = ReadingFollowMotion.Transition()
         XCTAssertEqual(transition.offset(current: 0, target: 100, elapsed: 0.01, anchor: UUID(), reduceMotion: true), 100)
     }

@@ -150,7 +150,14 @@ struct FocusSettingsView: View {
                 ReaderAdjustment("Line position", value: Binding(get: { store.appearance.focusHeight * 100 }, set: { store.appearance.focusHeight = $0 / 100 }), range: 20...80, step: 5, suffix: "% from top")
                 Text("The spoken line follows this position. Manual scrolling is locked while listening.").font(.footnote).foregroundStyle(.secondary)
             }
-            Section("Screen") { Toggle("Keep screen awake", isOn: $store.keepAwake) }
+            Section {
+                Picker("Reading refresh rate", selection: $store.readingRefreshRate) {
+                    ForEach(ReadingRefreshRate.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented)
+                Toggle("Keep screen awake while listening", isOn: $store.keepAwake)
+            } header: { Text("Screen") } footer: {
+                Text("60 Hz uses less display power. 120 Hz requests smoother following on ProMotion screens. iOS can lower either rate for Low Power Mode, temperature or display settings. Screen-awake applies only to active narration in the focused reader; pausing, a sleep timer or opening a menu restores normal Auto-Lock.")
+            }
             Section("Reading gestures") {
                 SettingsRow("Tap while listening", symbol: "hand.tap", detail: "Pause")
                 SettingsRow("Tap a word while paused", symbol: "text.cursor", detail: "Read from that word")

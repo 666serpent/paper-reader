@@ -9,6 +9,7 @@ import ReaderCore
 }
 
 @MainActor struct NarratedParagraph: View {
+    @EnvironmentObject private var store: ReaderStore
     let text: String
     let fontSize: CGFloat
     let appearance: ReaderAppearance
@@ -36,7 +37,7 @@ import ReaderCore
                 if following, let followSample {
                     ReadingScrollFollower(layout: layout, sample: followSample, highlight: { presentation.textView?.setSpokenWord(highlightsFollowingWord ? $0 : nil) },
                                           anchor: followAnchor, state: followState,
-                                          focusHeight: appearance.focusHeight, reduceMotion: reduceMotion)
+                                          focusHeight: appearance.focusHeight, refreshRate: store.readingRefreshRate, reduceMotion: reduceMotion)
                         .frame(width: 1, height: 1).allowsHitTesting(false)
                 }
             }

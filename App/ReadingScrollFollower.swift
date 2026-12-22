@@ -17,6 +17,7 @@ struct ReadingScrollFollower: UIViewRepresentable {
     let anchor: UUID
     let state: ReadingFollowState?
     let focusHeight: Double
+    let refreshRate: ReadingRefreshRate
     let reduceMotion: Bool
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> UIView {
@@ -30,6 +31,7 @@ struct ReadingScrollFollower: UIViewRepresentable {
         driver.anchor = anchor; driver.state = state
         driver.cachedLine = nil
         driver.focusHeight = CGFloat(focusHeight); driver.reduceMotion = reduceMotion
+        driver.refreshRate = refreshRate
         driver.start()
     }
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) { coordinator.stop() }
@@ -48,6 +50,7 @@ struct ReadingScrollFollower: UIViewRepresentable {
         var cachedLine: ReadingTextLine?
         var focusHeight: CGFloat = 0.5
         var reduceMotion = false
+        var refreshRate: ReadingRefreshRate = .proMotion
         #if DEBUG
         private var probeStart: CFTimeInterval = 0
         private var probeFrames = 0
@@ -66,10 +69,12 @@ struct ReadingScrollFollower: UIViewRepresentable {
             defer { if PlaybackSmoke.enabled { probeWork += CACurrentMediaTime() - workStart } }
             #endif
             guard let marker, let window = marker.window else { return }
-            let rate = ReadingFollowMotion.preferredRate(displayMaximum: window.windowScene?.screen.maximumFramesPerSecond ?? 60)
+            let rate = ReadingFollowMotion.preferredRate(displayMaximum: window.windowScene?.screen.maximumFramesPerSecond ?? 60, selection: refreshRate)
             if preferredRate != rate {
                 preferredRate = rate
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: Float(rate), maximum: Float(rate), preferred: Float(rate))
+                // This is a preference, not a software timer. iOS delivers the
+                // actual cadence and may lower it for system/user policies.
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: Float(min(60, rate)), maximum: Float(rate), preferred: Float(rate))
             }
             guard let layout, let sample = sample?(max(0, link.targetTimestamp - CACurrentMediaTime())) else { return }
             let character = sample.character

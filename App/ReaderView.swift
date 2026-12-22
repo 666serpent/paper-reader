@@ -6,6 +6,7 @@ struct ReaderView: View {
     @EnvironmentObject var player: SpeechPlayer
     @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     let bookID: UUID
     @ViewState private var contents = false
     @ViewState private var voices = false
@@ -16,6 +17,7 @@ struct ReaderView: View {
     @ViewState private var lastReplaySwipeTime: TimeInterval?
     @ViewState private var controlsHeight: CGFloat = 0
     @ViewState private var readingReturnDirection: ReadingReturnDirection?
+    @ViewState private var readerVisible = false
     #if os(iOS)
     @ViewState private var followState = ReadingFollowState()
     #endif
@@ -27,6 +29,13 @@ struct ReaderView: View {
     private var book: Book? { store.book(bookID) }
     private var controlsVisible: Bool { !player.playing }
     private var background: Color { store.pageBackground }
+    private var shouldKeepAwake: Bool {
+        ReadingScreenPolicy.staysAwake(enabled: store.keepAwake,
+                                      readerVisible: readerVisible && store.selectedBook == bookID && player.bookID == bookID,
+                                      sceneActive: scenePhase == .active,
+                                      playing: player.playing, preparing: player.generating,
+                                      menuPresented: contents || voices || options || speedOptions || imageData != nil || player.error != nil || store.error != nil)
+    }
     var body: some View {
         NavigationStack {
             GeometryReader { viewport in
@@ -66,9 +75,11 @@ struct ReaderView: View {
         .alert("Playback", isPresented: Binding(get: { (player.error != nil || store.error != nil) && !voices && !contents && !options && !speedOptions }, set: { if !$0 { player.error = nil; store.error = nil } })) {
             Button("OK") { player.error = nil; store.error = nil }
         } message: { Text(player.error ?? store.error ?? "") }
-        .task { player.load(bookID); updateAwake() }
-        .onChange(of: store.keepAwake) { _, _ in updateAwake() }
+        .task { player.load(bookID) }
+        .onAppear { readerVisible = true; updateAwake() }
+        .onChange(of: shouldKeepAwake) { _, _ in updateAwake() }
         .onDisappear {
+            readerVisible = false
             player.saveReadingPlace()
             player.flushListening()
             store.flush()
@@ -263,7 +274,7 @@ struct ReaderView: View {
     }
     private func updateAwake() {
         #if os(iOS)
-        UIApplication.shared.isIdleTimerDisabled = store.keepAwake
+        UIApplication.shared.isIdleTimerDisabled = shouldKeepAwake
         #endif
     }
     private var speedLabel: String { String(format: "%.1f×", player.speed) }

@@ -2,6 +2,16 @@
 
 Recorded 2026-12-13. Planning and source research only: no app code, version, audio assets or phone installation changes are authorized by this planning request. Installed baseline: Paper 0.5.3 (13).
 
+## Follow-up from 2026-12-22
+
+Paper 0.6.0 (16) adds configurable compute units, model lifetime cleanup, 60/120 Hz preferences and focused-narration-only screen-awake behavior. The original December 13 planning request below remains a separate backlog; its no-code scope does not restrict subsequently authorized fixes.
+
+- Actual Neural Engine acceleration remains unproven: the iPhone compute plan still prefers CPU for known operation assignments. Evaluate a suitable model/export and benchmark the same workload before claiming a speedup.
+- Complete post-change Allocations, Leaks and VM Tracker analysis with sufficient Mac resource headroom. The combined run was stopped when processing exhausted disk space; lightweight device checks passed instead.
+- Review long-book memory/cache turnover, screen-off narration and overnight sleep-timer/Auto-Lock behavior on the phone. The new Auto-Lock policy passed regression checks and compiled, but the overnight result remains untested.
+- The user plans to request a full code review later. Only the requested compute, memory, display and Auto-Lock paths were reviewed in this session.
+- Pronunciation rules, folders/filters and replacing procedural ambience remain unimplemented; audio choices await user ratings.
+
 ## Agreed additions
 
 ### Pronunciation rules

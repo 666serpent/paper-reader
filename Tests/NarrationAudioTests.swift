@@ -4,6 +4,34 @@ import AudioToolbox
 @testable import ReaderCore
 
 final class NarrationAudioTests: XCTestCase {
+    func testStopReleasesOriginalScheduledPCMIncludingAfterSpeedChange() async throws {
+        var description = AudioComponentDescription(componentType: kAudioUnitType_Mixer, componentSubType: kAudioUnitSubType_MultiChannelMixer, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+        guard AudioComponentFindNext(nil, &description) != nil else { throw XCTSkip("Run the native ReaderAudioTests scheme for audio-unit checks.") }
+        final class Probe: @unchecked Sendable { weak var buffer: AVAudioPCMBuffer? }
+        let probe = Probe()
+        let audio = try await MainActor.run {
+            let audio = NarrationAudio()
+            try audio.engine.enableManualRenderingMode(.offline, format: NarrationAudio.format, maximumFrameCount: 4096)
+            autoreleasepool {
+                let pcm = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 24_000)!
+                pcm.frameLength = 24_000
+                pcm.floatChannelData![0].initialize(repeating: 0.1, count: 24_000)
+                probe.buffer = pcm
+                audio.schedule(pcm, at: 0) {}
+                audio.rate = 3
+            }
+            XCTAssertNotNil(probe.buffer, "Queued source is needed for future speed changes")
+            audio.stop()
+            return audio
+        }
+        // AVAudioPlayerNode cancellation dispatches completions to the main
+        // queue. Give those ownership transfers time to drain after stop.
+        for _ in 0..<50 {
+            if await MainActor.run(body: { probe.buffer == nil }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        await MainActor.run { XCTAssertNil(probe.buffer); audio.stop() }
+    }
     func testPresentationClockIsSafeBeforePlaybackAndAtInvalidLookAhead() throws {
         var description = AudioComponentDescription(componentType: kAudioUnitType_Mixer, componentSubType: kAudioUnitSubType_MultiChannelMixer, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
         guard AudioComponentFindNext(nil, &description) != nil else { throw XCTSkip("Run the native ReaderAudioTests scheme for audio-unit checks.") }

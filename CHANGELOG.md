@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.6.0 (16) — 2026-12-22
+
+- Allow CPU + Neural Engine for both Kokoro stages on physical devices, with CPU fallback for a model-load failure. Retain the bounded 96-token iPhone predictions and serialized synthesis; GPU execution stays excluded for continuous screen-off narration.
+- Load models only when speech is absent from the audio cache. Release them after 60 seconds without synthesis and on iOS memory warnings, preserving scheduled audio and the reading position. Bound temporary Objective-C lifetimes around each worker request and model loading.
+- Add a 60/120 Hz selector in Focus & gestures. ProMotion mode permits 60...120 Hz; standard mode caps requests at 60 Hz. Both follow actual display callbacks and system limits rather than a fixed software frame timer. Existing users keep 120 Hz as the default preference.
+- Limit screen-awake to active narration in the visible focused reader. Paused text, sleep-timer expiry, menus, alerts and leaving the reader restore normal Auto-Lock; the preference is labeled “Keep screen awake while listening.”
+- Add a native buffer-ownership regression, lightweight physical-device memory workload and compute-plan report, plus prediction signposts for future Instruments analysis. Profiling findings and limitations are recorded in Docs/VALIDATION.md.
+- Installed and inventory-verified 0.6.0 (16) on iPhone 14 Pro/iOS 27.3. The final short device workload passed both refresh settings and model release. The current model's compute plan still prefers CPU; no acceleration gain or completed post-change leak analysis is claimed.
+
 ## 0.5.5 (15) — 2026-12-20
 
 - Added a Back to reading glass button above the paused player when the current reading line is outside the visible area. Its arrow points toward the line; player occlusion is included in visibility checks.

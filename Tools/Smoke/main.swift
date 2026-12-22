@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import KokoroCoreML
+import CoreML
 import ReaderCore
 
 final class StartupResults: @unchecked Sendable {
@@ -20,7 +21,7 @@ final class StartupResults: @unchecked Sendable {
 
 let root = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? ".")
 let models = root.appendingPathComponent("App/Resources/Models")
-let engine = try KokoroEngine(modelDirectory: models, forceCPU: true)
+let engine = try KokoroEngine(modelDirectory: models, computeUnits: CommandLine.arguments.contains("--neural") ? .cpuAndNeuralEngine : .cpuOnly)
 // Reproduce a preview arriving immediately while the model is loading.
 // Real Core ML predictions must stay serialized through all warmup work.
 let startupResults = StartupResults()

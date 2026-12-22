@@ -26,6 +26,9 @@ actor LibraryWriter {
         didSet { UserDefaults.standard.set(bottomTapAction.rawValue, forKey: "bottomReadingTap") }
     }
     @Published var selectedBook: UUID?
+    @Published var readingRefreshRate = ReadingRefreshRate(rawValue: UserDefaults.standard.integer(forKey: "readingRefreshRate")) ?? .proMotion {
+        didSet { UserDefaults.standard.set(readingRefreshRate.rawValue, forKey: "readingRefreshRate") }
+    }
     @Published var appearance: ReaderAppearance = {
         if let data = UserDefaults.standard.data(forKey: "readerAppearance"), var value = try? JSONDecoder().decode(ReaderAppearance.self, from: data) {
             if !UserDefaults.standard.bool(forKey: "compactParagraphSpacingV1") {
