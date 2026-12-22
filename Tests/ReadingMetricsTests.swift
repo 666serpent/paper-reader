@@ -2,6 +2,26 @@ import XCTest
 import ReaderCore
 
 final class ReadingMetricsTests: XCTestCase {
+    func testSentenceCacheKeepsRecentPairAndRebuildsAfterPressure() {
+        var cache = SpeechSegmentCache()
+        var chapters = sample().chapters
+        let first = cache.segments(for: chapters[0])
+        let second = cache.segments(for: chapters[1])
+        // Mutate the fixture text under the same ID to distinguish hits
+        // from re-tokenization without exposing private cache internals.
+        chapters[0].blocks[0].text = "Changed first."
+        chapters[1].blocks[0].text = "Changed second."
+        XCTAssertEqual(cache.segments(for: chapters[0]).first?.text, first.first?.text)
+        _ = cache.segments(for: Chapter(title: "Three", blocks: [ReadingBlock(text: "Third.")]))
+        XCTAssertEqual(cache.segments(for: chapters[0]).first?.text, first.first?.text)
+        XCTAssertNotEqual(cache.segments(for: chapters[1]).first?.text, second.first?.text)
+        cache.removeAll()
+        XCTAssertEqual(cache.segments(for: chapters[0]).first?.text, "Changed first.")
+        let rebuilt = cache.segments(for: chapters[1])
+        XCTAssertEqual(rebuilt.first?.text, "Changed second.")
+        XCTAssertEqual(rebuilt.last?.blockID, second.last?.blockID)
+    }
+
     func testResumeTimestampPersistsAndOldLibrariesRemainReadable() throws {
         var book = sample()
         book.position = ReadingPosition(chapter: 0, segment: 1)

@@ -21,6 +21,10 @@ final class StartupResults: @unchecked Sendable {
 
 let root = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? ".")
 let models = root.appendingPathComponent("App/Resources/Models")
+if CommandLine.arguments.contains("--compare-compute") {
+    try compareComputePolicies(models: models)
+    exit(EXIT_SUCCESS)
+}
 let engine = try KokoroEngine(modelDirectory: models, computeUnits: CommandLine.arguments.contains("--neural") ? .cpuAndNeuralEngine : .cpuOnly)
 // Reproduce a preview arriving immediately while the model is loading.
 // Real Core ML predictions must stay serialized through all warmup work.

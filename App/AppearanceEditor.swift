@@ -156,7 +156,7 @@ struct FocusSettingsView: View {
                 }.pickerStyle(.segmented)
                 Toggle("Keep screen awake while listening", isOn: $store.keepAwake)
             } header: { Text("Screen") } footer: {
-                Text("60 Hz uses less display power. 120 Hz requests smoother following on ProMotion screens. iOS can lower either rate for Low Power Mode, temperature or display settings. Screen-awake applies only to active narration in the focused reader; pausing, a sleep timer or opening a menu restores normal Auto-Lock.")
+                Text("Choose 60 Hz to save power or 120 Hz for smoother scrolling on ProMotion displays. iOS controls the actual rate. Normal Auto-Lock resumes when you pause, open a menu or reach the end of the sleep timer.")
             }
             Section("Reading gestures") {
                 SettingsRow("Tap while listening", symbol: "hand.tap", detail: "Pause")

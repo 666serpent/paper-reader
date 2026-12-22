@@ -6,11 +6,16 @@ public enum ReadingRefreshRate: Int, CaseIterable, Identifiable, Sendable {
     public var title: String { "\(rawValue) Hz" }
 }
 
-public enum ReadingScreenPolicy {
-    /// An open page or background audio must never keep the screen awake.
-    public static func staysAwake(enabled: Bool, readerVisible: Bool, sceneActive: Bool,
-                                  playing: Bool, preparing: Bool, menuPresented: Bool) -> Bool {
-        enabled && readerVisible && sceneActive && playing && !preparing && !menuPresented
+public struct ReadingScreenPolicy: Sendable {
+    public let followsPlayback: Bool
+    public let staysAwake: Bool
+
+    /// Only visible narration needs display callbacks. Allowing Auto-Lock
+    /// should never disable scrolling while the user is still reading.
+    public init(keepAwake: Bool, readerVisible: Bool, sceneActive: Bool,
+                playing: Bool, preparing: Bool, menuPresented: Bool) {
+        followsPlayback = readerVisible && sceneActive && playing && !preparing && !menuPresented
+        staysAwake = keepAwake && followsPlayback
     }
 }
 

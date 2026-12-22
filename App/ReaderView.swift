@@ -29,12 +29,12 @@ struct ReaderView: View {
     private var book: Book? { store.book(bookID) }
     private var controlsVisible: Bool { !player.playing }
     private var background: Color { store.pageBackground }
-    private var shouldKeepAwake: Bool {
-        ReadingScreenPolicy.staysAwake(enabled: store.keepAwake,
-                                      readerVisible: readerVisible && store.selectedBook == bookID && player.bookID == bookID,
-                                      sceneActive: scenePhase == .active,
-                                      playing: player.playing, preparing: player.generating,
-                                      menuPresented: contents || voices || options || speedOptions || imageData != nil || player.error != nil || store.error != nil)
+    private var screenPolicy: ReadingScreenPolicy {
+        ReadingScreenPolicy(keepAwake: store.keepAwake,
+                            readerVisible: readerVisible && store.selectedBook == bookID && player.bookID == bookID,
+                            sceneActive: scenePhase == .active,
+                            playing: player.playing, preparing: player.generating,
+                            menuPresented: contents || voices || options || speedOptions || imageData != nil || player.error != nil || store.error != nil)
     }
     var body: some View {
         NavigationStack {
@@ -77,7 +77,7 @@ struct ReaderView: View {
         } message: { Text(player.error ?? store.error ?? "") }
         .task { player.load(bookID) }
         .onAppear { readerVisible = true; updateAwake() }
-        .onChange(of: shouldKeepAwake) { _, _ in updateAwake() }
+        .onChange(of: screenPolicy.staysAwake) { _, _ in updateAwake() }
         .onDisappear {
             readerVisible = false
             player.saveReadingPlace()
@@ -100,6 +100,8 @@ struct ReaderView: View {
     private func readingSurface(proxy: ScrollViewProxy, height: CGFloat, width: CGFloat) -> some View {
         ScrollView {
             if let chapter = player.chapter {
+                let activeBlockID = player.activeBlockID
+                let followsPlayback = screenPolicy.followsPlayback
                 VStack(alignment: .leading, spacing: store.appearance.paragraphSpacing) {
                     // Extra scroll space lets even the first and last spoken
                     // lines reach the middle; opening still starts at the title.
@@ -115,7 +117,7 @@ struct ReaderView: View {
                                     .allowsHitTesting(!player.playing)
                             }
                         } else {
-                            paragraph(block)
+                            paragraph(block, active: block.id == activeBlockID, followsPlayback: followsPlayback)
                                 .overlay(alignment: .topLeading) {
                                     if controlsVisible, let focus = focusedLine, focus.blockID == block.id, player.activeBlockID == block.id {
                                         VStack(spacing: 0) {
@@ -214,21 +216,21 @@ struct ReaderView: View {
             }
         }
     }
-    @ViewBuilder private func paragraph(_ block: ReadingBlock) -> some View {
+    @ViewBuilder private func paragraph(_ block: ReadingBlock, active: Bool, followsPlayback: Bool) -> some View {
         #if os(iOS)
         NarratedParagraph(text: block.text,
                           fontSize: block.kind == .heading ? store.fontSize * 1.4 : store.fontSize,
                           appearance: store.appearance, textColor: store.pageText, heading: block.kind == .heading,
-                          highlight: store.highlightWords && player.activeBlockID == block.id ? player.activeWordRange : nil,
+                          highlight: store.highlightWords && active ? player.activeWordRange : nil,
                           highlightColor: store.highlightColor.opacity(0.48),
-                          focusCharacter: player.playing ? nil : focusCharacter(in: block),
+                          focusCharacter: !player.playing && active ? focusCharacter() : nil,
                           onWordTap: { word in
                               if player.playing { player.pause(); return }
                               if let word { player.readWord(in: block.id, at: word.location) }
                           },
                           followSample: { player.readingSample(in: block.id, lookAhead: $0) },
                           followAnchor: block.id, followState: followState,
-                          following: player.playing && player.activeBlockID == block.id,
+                          following: followsPlayback && active,
                           highlightsFollowingWord: store.highlightWords,
                           reduceMotion: reduceMotion) { line in
             guard !player.playing, player.activeBlockID == block.id else { return }
@@ -241,8 +243,7 @@ struct ReaderView: View {
             .lineSpacing(store.fontSize * 0.3)
         #endif
     }
-    private func focusCharacter(in block: ReadingBlock) -> Int? {
-        guard player.activeBlockID == block.id else { return nil }
+    private func focusCharacter() -> Int? {
         if let character = player.activeCharacterPosition { return max(0, Int(character)) }
         guard player.segments.indices.contains(player.position.segment) else { return nil }
         return player.segments[player.position.segment].textRange.location
@@ -274,7 +275,7 @@ struct ReaderView: View {
     }
     private func updateAwake() {
         #if os(iOS)
-        UIApplication.shared.isIdleTimerDisabled = shouldKeepAwake
+        UIApplication.shared.isIdleTimerDisabled = screenPolicy.staysAwake
         #endif
     }
     private var speedLabel: String { String(format: "%.1f×", player.speed) }

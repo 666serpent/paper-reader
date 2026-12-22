@@ -4,15 +4,20 @@ import AppKit
 
 final class ReadingLineLayoutTests: XCTestCase {
     func testAutoLockIsRestoredOutsideActiveFocusedNarration() {
-        XCTAssertTrue(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: true, sceneActive: true, playing: true, preparing: false, menuPresented: false))
-        // Paused/expired sleep timer, library/background audio, menus,
-        // inactive scene, preparation and an explicit off preference.
-        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: true, sceneActive: true, playing: false, preparing: false, menuPresented: false))
-        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: false, sceneActive: true, playing: true, preparing: false, menuPresented: false))
-        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: true, sceneActive: true, playing: true, preparing: false, menuPresented: true))
-        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: true, sceneActive: false, playing: true, preparing: false, menuPresented: false))
-        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: true, readerVisible: true, sceneActive: true, playing: true, preparing: true, menuPresented: false))
-        XCTAssertFalse(ReadingScreenPolicy.staysAwake(enabled: false, readerVisible: true, sceneActive: true, playing: true, preparing: false, menuPresented: false))
+        func screen(keepAwake: Bool = true, visible: Bool = true, active: Bool = true,
+                    playing: Bool = true, preparing: Bool = false, menu: Bool = false) -> ReadingScreenPolicy {
+            ReadingScreenPolicy(keepAwake: keepAwake, readerVisible: visible, sceneActive: active,
+                                playing: playing, preparing: preparing, menuPresented: menu)
+        }
+        XCTAssertTrue(screen().staysAwake)
+        XCTAssertTrue(screen().followsPlayback)
+        XCTAssertFalse(screen(keepAwake: false).staysAwake)
+        XCTAssertTrue(screen(keepAwake: false).followsPlayback)
+        for state in [screen(playing: false), screen(visible: false), screen(menu: true),
+                      screen(active: false), screen(preparing: true)] {
+            XCTAssertFalse(state.staysAwake)
+            XCTAssertFalse(state.followsPlayback)
+        }
     }
     func testReadingPlaceVisibilityAccountsForPlayerAndReturnDestination() {
         XCTAssertEqual(ReadingViewport.returnDirection(lineMidY: -20, height: 700, bottomObstruction: 200), .up)

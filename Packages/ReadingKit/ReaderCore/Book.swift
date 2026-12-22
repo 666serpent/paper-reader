@@ -102,6 +102,33 @@ public struct SpeechSegment: Identifiable, Sendable {
     }
 }
 
+/// The book already owns the original text. Keep only the two most recently
+/// used sets of sentences, normally the visible chapter and the preload cursor.
+public struct SpeechSegmentCache: Sendable {
+    private typealias Entry = (id: UUID, segments: [SpeechSegment])
+    private var recent: Entry?
+    private var other: Entry?
+    public init() {}
+
+    public mutating func segments(for chapter: Chapter) -> [SpeechSegment] {
+        if let recent, recent.id == chapter.id { return recent.segments }
+        let result: [SpeechSegment]
+        if let other, other.id == chapter.id {
+            result = other.segments
+        } else {
+            result = SpeechSegment.make(from: chapter)
+        }
+        other = recent
+        recent = (chapter.id, result)
+        return result
+    }
+
+    public mutating func removeAll() {
+        recent = nil
+        other = nil
+    }
+}
+
 public struct Voice: Identifiable, Sendable {
     public let id: String
     public let name: String

@@ -83,19 +83,18 @@ import UIKit
             "Beyond the garden, the narrow path continued through the trees toward the coast."
         ]
         let book = Book(title: "Performance check", author: "Paper", chapters: [Chapter(title: "Reading", blocks: (0..<45).map { ReadingBlock(text: texts[$0 % texts.count] + " This is passage \($0 + 1).") })])
-        let originalRate = store.readingRefreshRate
-        defer { store.readingRefreshRate = originalRate }
+        let originalRate = store.readingRefreshRate, originalKeepAwake = store.keepAwake
+        defer { store.readingRefreshRate = originalRate; store.keepAwake = originalKeepAwake }
+        // Use the reader's normal idle policy. Diagnostic preferences are
+        // process-local so a terminated run cannot overwrite the user's settings.
+        store.keepAwake = true
+        store.readingRefreshRate = .standard
         store.books = [book]; store.open(book.id); player.load(book.id)
-        // Let the reader finish its onAppear screen policy, then keep this
-        // foreground-only measurement awake without persisting a preference.
         try? await Task.sleep(for: .seconds(1))
         #if os(iOS)
-        let previousIdlePolicy = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
-        defer { UIApplication.shared.isIdleTimerDisabled = previousIdlePolicy }
+        var observedAwake = false
         #endif
         print("PAPER_PROFILE: compute=\(ProcessInfo.processInfo.arguments.contains("--speech-cpu-only") ? "cpu" : "cpu+neural"), phase=cold")
-        store.readingRefreshRate = .standard
         player.play()
         var standardSeconds = 0, proMotionSeconds = 0
         for second in 1...90 {
@@ -105,12 +104,29 @@ import UIKit
                 player.play()
             }
             if player.playing && !player.generating {
+                #if os(iOS)
+                if UIApplication.shared.isIdleTimerDisabled { observedAwake = true }
+                #endif
                 if second < 30 { standardSeconds += 1 }
                 else if second < 65 { proMotionSeconds += 1 }
             }
             if second == 30 { store.readingRefreshRate = .proMotion; print("PAPER_PROFILE: phase=120Hz") }
-            if second == 45 { player.setSpeed(3); print("PAPER_PROFILE: phase=3x") }
-            if second == 65 { player.stop(); await player.worker.releaseModels(); print("PAPER_PROFILE: phase=released") }
+            if second == 45 {
+                player.setSpeed(3)
+                player.scheduleSleep(after: 20)
+                print("PAPER_PROFILE: phase=3x sleepTimer=20s")
+            }
+            if second == 68 {
+                guard player.sleepUntil == nil, !player.playing, player.bufferedSeconds == 0 else {
+                    print("PAPER_PROFILE_FAIL: sleep timer did not stop playback"); player.stop(); return
+                }
+                #if os(iOS)
+                guard observedAwake, !UIApplication.shared.isIdleTimerDisabled else {
+                    print("PAPER_PROFILE_FAIL: focused playback and Auto-Lock transition not observed"); return
+                }
+                print("PAPER_PROFILE: focus held the screen awake and expiry restored the idle timer")
+                #endif
+            }
             if let error = player.error { print("PAPER_PROFILE_FAIL: \(error)"); player.stop(); return }
             if second % 5 == 0 { print("PAPER_PROFILE: t=\(second), playing=\(player.playing), preparing=\(player.generating), segment=\(player.position.segment)") }
         }
@@ -118,7 +134,7 @@ import UIKit
             print("PAPER_PROFILE_FAIL: playback interrupted; 60Hz=\(standardSeconds)s, 120Hz=\(proMotionSeconds)s, segment=\(player.position.segment)")
             return
         }
-        print("PAPER_PROFILE_PASS: completed cold generation, 60Hz=\(standardSeconds)s, 120Hz=\(proMotionSeconds)s, speed change and model release")
+        print("PAPER_PROFILE_PASS: completed cold generation, 60Hz=\(standardSeconds)s, 120Hz=\(proMotionSeconds)s, speed change and sleep timer")
     }
 
     /// Anticipated device assignments, not a claim that every prediction uses

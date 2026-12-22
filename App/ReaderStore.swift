@@ -27,7 +27,12 @@ actor LibraryWriter {
     }
     @Published var selectedBook: UUID?
     @Published var readingRefreshRate = ReadingRefreshRate(rawValue: UserDefaults.standard.integer(forKey: "readingRefreshRate")) ?? .proMotion {
-        didSet { UserDefaults.standard.set(readingRefreshRate.rawValue, forKey: "readingRefreshRate") }
+        didSet {
+            #if DEBUG
+            if PlaybackSmoke.enabled { return }
+            #endif
+            UserDefaults.standard.set(readingRefreshRate.rawValue, forKey: "readingRefreshRate")
+        }
     }
     @Published var appearance: ReaderAppearance = {
         if let data = UserDefaults.standard.data(forKey: "readerAppearance"), var value = try? JSONDecoder().decode(ReaderAppearance.self, from: data) {
@@ -63,7 +68,14 @@ actor LibraryWriter {
     }
     var pageText: Color { selectedTheme.map { Color(readerHex: $0.text) } ?? .primary }
     @AppStorage("defaultVoice") var defaultVoice = "af_bella"
-    @AppStorage("keepAwake") var keepAwake = false
+    @Published var keepAwake = UserDefaults.standard.bool(forKey: "keepAwake") {
+        didSet {
+            #if DEBUG
+            if PlaybackSmoke.enabled { return }
+            #endif
+            UserDefaults.standard.set(keepAwake, forKey: "keepAwake")
+        }
+    }
     @AppStorage("favoriteVoices") var favoriteVoices = "af_bella,af_heart"
     @Published var highlightHex = UserDefaults.standard.string(forKey: "spokenWordColor") ?? "B8B8B8" {
         didSet { UserDefaults.standard.set(highlightHex, forKey: "spokenWordColor") }
@@ -89,14 +101,14 @@ actor LibraryWriter {
     private let writer = LibraryWriter()
     private var saveTask: Task<Void, Never>?
 
-    init() {
+    init(libraryDirectory: URL? = nil) {
         importedFonts = ReaderFonts.shared.load()
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         var location = ProcessInfo.processInfo.environment["STILL_DATA_DIRECTORY"].map { URL(fileURLWithPath: $0) } ?? support.appendingPathComponent("StillReader/Library")
         #if DEBUG
         if PlaybackSmoke.enabled { location = support.appendingPathComponent("StillReader/PlaybackSmoke") }
         #endif
-        repository = try! LibraryRepository(directory: location)
+        repository = try! LibraryRepository(directory: libraryDirectory ?? location)
         var loaded = true
         do { books = try repository.load() } catch { loaded = false; self.error = "Your library couldn’t be loaded: \(error.localizedDescription)" }
         if loaded && books.isEmpty && !UserDefaults.standard.bool(forKey: "installedWelcome") {

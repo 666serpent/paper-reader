@@ -2,7 +2,13 @@
 
 Recorded 2026-12-13. Planning and source research only: no app code, version, audio assets or phone installation changes are authorized by this planning request. Installed baseline: Paper 0.5.3 (13).
 
-## Follow-up from 2026-12-22
+## Mac follow-up on 2026-12-22
+
+Paper 0.6.1 (17) is built and signed on the Mac. The last verified iPhone installation is 0.6.0 (16). Install the new build on request. The Mac test covered timer cancellation and two resume cycles. The speech comparison showed no measurable advantage for CPU + Neural Engine, and the Mac test process reported zero leaked bytes. See [validation](VALIDATION.md) for the scope of each check.
+
+The updated debug memory run exercises the actual sleep timer. It now checks the idle-timer flag after playback stops. Confirm physical Auto-Lock separately, then repeat the isolated workload with each compute policy and collect short, separate device memory recordings when space permits. The full code review remains a separate task.
+
+## Earlier device follow-up from 2026-12-22
 
 Paper 0.6.0 (16) adds configurable compute units, model lifetime cleanup, 60/120 Hz preferences and focused-narration-only screen-awake behavior. The original December 13 planning request below remains a separate backlog; its no-code scope does not restrict subsequently authorized fixes.
 

@@ -1,4 +1,29 @@
-# Validation — 0.6.0 (16)
+# Validation — 0.6.1 (17)
+
+Checked on the Mac on 2026-12-22 with Xcode 27.2. The signed generic iPhone Debug build passed strict signature verification. Archive checks covered the version, bundle identity, ZIP integrity and all 38 pinned model files. The last confirmed phone installation remains 0.6.0 (16).
+
+- **Tests.** All 43 Swift package cases passed on the native Mac host, including offline audio. All 33 cases in the overlapping Xcode audio suite passed. The separate document and storage harness passed 14 checks.
+- **Sleep and resume.** A temporary library, synthetic cached PCM and manual audio rendering exercise the real player without speaker output. Cancelling a short timer kept playback active. Two expiry cycles stopped the engine, cleared the queue and preserved the cumulative intra-sentence offset through a subsequent save and reload of the library record. The screen policy tests cover active reading with either preference, pausing, loading, menus, inactive scenes and leaving the reader. These tests do not observe a physical screen turning off.
+- **Memory.** The sentence cache test checks promotion, eviction and rebuilding after a purge. The Mac speech comparison used Apple’s command-line `leaks --noContent --atExit` with the ReaderSmoke process. A weak reference to each of four Kokoro engines cleared after its round. The tool reported zero leaks and zero leaked bytes at exit, a 1.3 G peak physical footprint and 425.7 M at exit in its own units. These figures apply to the speech test process on this Mac only.
+
+### Mac speech comparison
+
+Run `swift run ReaderSmoke . --compare-compute` after verifying the model files. Each round creates a fresh engine, warms it up, then synthesizes the same three passages twice with Bella, Nicole and Michael. Timing excludes initial load and warmup. Each measured result had finite audible samples, source-word timings and 3–96 model tokens.
+
+| Round | Requested Core ML policy | Audio seconds | Generation seconds |
+| --- | --- | ---: | ---: |
+| 1 | CPU only | 22.20 | 4.747 |
+| 2 | CPU + Neural Engine | 22.20 | 4.754 |
+| 3 | CPU + Neural Engine | 22.20 | 4.915 |
+| 4 | CPU only | 22.20 | 4.718 |
+
+The two CPU-only rounds averaged 4.73 seconds and the two CPU + Neural Engine rounds averaged 4.83 seconds. This small sample shows no speed advantage from permitting the Neural Engine. Operation placement and iPhone performance remain unverified. The app allows both processors and keeps the GPU excluded.
+
+### Remaining iPhone checks
+
+Run the updated isolated workload with both compute policies. Check the transition from visible following to sleep-timer expiry, a real Auto-Lock timeout, screen-off audio, lock-screen resume and a longer book. The debug test checks the UIKit idle-timer flag, which is distinct from observing the screen lock. For Instruments, use separate short Allocations, Leaks and VM Tracker recordings with enough free space and verify that VM snapshots were collected. The previous combined capture exhausted disk space.
+
+## 0.6.0 (16)
 
 Checked locally on 2026-12-22 with Xcode 27.2 and macOS 27.2.1, and on iPhone 14 Pro running iOS 27.3. No simulator runtime was downloaded.
 

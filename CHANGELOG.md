@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.6.1 (17) — 2026-12-22
+
+- Stop following the text during preparation, in menus and outside the active reader. The 60/120 Hz preference applies during visible narration even with Keep screen awake turned off.
+- On sleep-timer expiry, save the source-audio offset, stop the audio engine and preloading, and release queued audio and speech models. Ordinary pause still keeps a reserve. Added an offline test for timer cancellation and repeated expiry/resume.
+- Bound cached sentence lists to two chapters, clear them when switching books and prevent an older cancelled idle timer from unloading recently used models.
+- Added a repeatable Mac comparison of speech configurations and engine release. The device diagnostic now exercises the sleep timer and checks the idle policy without forcing the screen awake. Built and verified on Mac. Device installation and follow-up measurements are pending.
+
 ## 0.6.0 (16) — 2026-12-22
 
 - Allow CPU + Neural Engine for both Kokoro stages on physical devices, with CPU fallback for a model-load failure. Retain the bounded 96-token iPhone predictions and serialized synthesis; GPU execution stays excluded for continuous screen-off narration.

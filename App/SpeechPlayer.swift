@@ -41,8 +41,14 @@ actor SpeechWorker {
         idleUnload?.cancel()
         idleUnload = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
-            await self?.releaseModels()
+            await self?.releaseIfStillIdle()
         }
+    }
+    private func releaseIfStillIdle() {
+        // A new synthesis can cancel the timer after its sleep has ended
+        // but before it can enter this actor. Keep the newly used models.
+        guard !Task.isCancelled else { return }
+        releaseModels()
     }
     func releaseModels() {
         idleUnload?.cancel(); idleUnload = nil
@@ -51,7 +57,7 @@ actor SpeechWorker {
     let directory: URL
     let cache: URL
     private let diskCache: SpeechAudioCache
-    init() {
+    init(cacheDirectory: URL? = nil) {
         #if SWIFT_PACKAGE
         directory = Bundle.module.url(forResource: "Models", withExtension: nil)!
         #else
@@ -59,19 +65,22 @@ actor SpeechWorker {
         #endif
         var cacheFolder = "StillReader/Audio"
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--memory-profile") { cacheFolder = "StillReader/ProfileAudio/\(UUID().uuidString)" }
+        if ProcessInfo.processInfo.arguments.contains("--memory-profile") { cacheFolder = "StillReader/ProfileAudio" }
         #endif
-        cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(cacheFolder)
+        cache = cacheDirectory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(cacheFolder)
         diskCache = SpeechAudioCache(directory: cache)
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
     }
     func render(text: String, voice: String) throws -> RenderedSpeech {
         return try autoreleasepool { try renderPooled(text: text, voice: voice) }
     }
+    func cacheKey(text: String, voice: String) -> String {
+        // Speed is applied by the audio engine, so changing it reuses every buffer.
+        SHA256.hash(data: Data("aligned-v4-\(computeUnits.rawValue)|\(voice)|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
+    }
     private func renderPooled(text: String, voice: String) throws -> RenderedSpeech {
         try Task.checkCancellation()
-        // Speed is applied by the audio engine, so changing it reuses every buffer.
-        let key = SHA256.hash(data: Data("aligned-v4-\(computeUnits.rawValue)|\(voice)|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = cacheKey(text: text, voice: voice)
         if let entry = diskCache.entry(for: key) {
             do {
                 let words = try JSONDecoder().decode([WordTiming].self, from: Data(contentsOf: entry.metadata))
@@ -120,6 +129,13 @@ actor SpeechWorker {
         return RenderedSpeech(buffer: buffer, words: result.wordTimings)
     }
     func prepare() throws {
+        #if DEBUG
+        // Reuse a single disposable directory instead of leaving a cold cache
+        // behind on every run. Only the diagnostic cache can be reset here.
+        if ProcessInfo.processInfo.arguments.contains("--memory-profile"), cache.lastPathComponent == "ProfileAudio" {
+            try diskCache.clear()
+        }
+        #endif
         diskCache.trim()
         // Opening the library needs no ML models. Load lazily on the first
         // uncached sentence; cached narration can play without loading them.
@@ -158,15 +174,15 @@ struct ReadingSpeechSample {
     private(set) var activeCharacterPosition: Double?
     private(set) var bufferedSeconds: Double = 0
     @Published private(set) var readingEstimate = ListeningEstimate()
-    let worker = SpeechWorker()
-    private let audio = NarrationAudio()
+    let worker: SpeechWorker
+    private let audio: NarrationAudio
     private weak var store: ReaderStore?
     private var producer: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var sleepTask: Task<Void, Never>?
     private var clock: Timer?
     private var session = UUID()
-    private var segmentCache: [UUID: [SpeechSegment]] = [:]
+    private var segmentCache = SpeechSegmentCache()
     private var interruptionObserver: NSObjectProtocol?
     private var routeObserver: NSObjectProtocol?
     private var configurationObserver: NSObjectProtocol?
@@ -210,6 +226,11 @@ struct ReadingSpeechSample {
               let value = try? JSONDecoder().decode([String: VoicePace].self, from: data) else { return [:] }
         return value
     }()
+
+    init(worker: SpeechWorker = SpeechWorker(), audio: NarrationAudio? = nil) {
+        self.worker = worker
+        self.audio = audio ?? NarrationAudio()
+    }
 
     func connect(_ store: ReaderStore) {
         guard self.store == nil else { return }; self.store = store
@@ -260,13 +281,13 @@ struct ReadingSpeechSample {
     }
     private func segments(in chapter: Int) -> [SpeechSegment] {
         guard let book, book.chapters.indices.contains(chapter) else { return [] }
-        let value = book.chapters[chapter]
-        if let cached = segmentCache[value.id] { return cached }
-        let result = SpeechSegment.make(from: value); segmentCache[value.id] = result
-        return result
+        return segmentCache.segments(for: book.chapters[chapter])
     }
     var segments: [SpeechSegment] { segments(in: position.chapter) }
-    var activeBlockID: UUID? { segments.indices.contains(position.segment) ? segments[position.segment].blockID : nil }
+    var activeBlockID: UUID? {
+        let current = segments
+        return current.indices.contains(position.segment) ? current[position.segment].blockID : nil
+    }
     var speed: Float { book?.speed ?? 1 }
     private func validPosition(_ proposed: ReadingPosition) -> ReadingPosition? {
         guard let book else { return nil }
@@ -282,7 +303,7 @@ struct ReadingSpeechSample {
     }
     func load(_ id: UUID) {
         guard bookID != id || previewing != nil, let book = store?.book(id) else { return }
-        stop(); bookID = id; position = book.position
+        stop(); segmentCache.removeAll(); bookID = id; position = book.position
         position = validPosition(position) ?? ReadingPosition()
         pendingSourceOffset = max(0, book.resumeSourceSeconds ?? 0)
         renderCursor = validPosition(position)
@@ -331,8 +352,9 @@ struct ReadingSpeechSample {
         // A paused book keeps a modest reserve ready for its next Play.
         fillBuffer()
     }
-    func stop() {
+    func stop(preservingPlace: Bool = false) {
         tick()
+        let resumeOffset = preservingPlace ? elapsedSourceSeconds : 0
         savePosition()
         countListening(through: audio.sampleTime)
         flushListening()
@@ -341,8 +363,13 @@ struct ReadingSpeechSample {
         playing = false; generating = false; previewing = nil
         audio.stop(); stopClock(); prepared.removeAll(); scheduled.removeAll()
         nodeStarted = false; nextFrame = 0; lastSample = 0; countedFrame = 0; renderCursor = nil
-        pendingStartCharacter = nil; pendingSourceOffset = 0
-        activeWordRange = nil; activeCharacterPosition = nil; bufferedSeconds = 0; updateNowPlaying()
+        pendingSourceOffset = resumeOffset
+        if !preservingPlace {
+            pendingStartCharacter = nil
+            activeWordRange = nil
+            activeCharacterPosition = nil
+        }
+        bufferedSeconds = 0; updateNowPlaying()
         refreshReadingEstimate()
     }
     func seek(chapter: Int, segment: Int, autoplay: Bool? = nil) {
@@ -444,6 +471,9 @@ struct ReadingSpeechSample {
         if readingEstimate != rounded { readingEstimate = rounded }
     }
     private func recordDuration(_ speech: RenderedSpeech, at position: ReadingPosition, voice: String) {
+        #if DEBUG
+        if PlaybackSmoke.enabled { return }
+        #endif
         guard metricsVoice == voice, metrics?.record(position, seconds: speech.duration) == true else { return }
         var pace = voicePaces[voice] ?? VoicePace()
         pace.record(words: metrics?.wordCount(at: position) ?? 0, audioSeconds: speech.duration)
@@ -669,10 +699,24 @@ struct ReadingSpeechSample {
         }
     }
     func setSleep(minutes: Int?) {
-        sleepTask?.cancel(); sleepUntil = minutes.map { Date().addingTimeInterval(Double($0 * 60)) }
-        guard let minutes else { return }
-        sleepTask = Task {
-            do { try await Task.sleep(nanoseconds: UInt64(minutes) * 60_000_000_000); pause(); sleepUntil = nil } catch {}
+        scheduleSleep(after: minutes.map { Double($0) * 60 })
+    }
+    func scheduleSleep(after seconds: TimeInterval?) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepUntil = nil
+        guard let seconds, seconds.isFinite, seconds > 0 else { return }
+        sleepUntil = Date().addingTimeInterval(seconds)
+        sleepTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.sleepTask = nil
+            self.sleepUntil = nil
+            // A regular pause preloads more sentences. At bedtime let the
+            // audio graph, the producer and Core ML rest until the next Play.
+            self.stop(preservingPlace: true)
+            self.store?.flush()
+            await self.worker.releaseModels()
         }
     }
     func refreshCache() { Task { cacheBytes = await worker.cacheBytes() } }

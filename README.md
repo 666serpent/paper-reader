@@ -2,7 +2,7 @@
 
 A personal, native iPhone reader that reads your books aloud, entirely on the device. SwiftUI navigation, system tabs and Liquid Glass on iOS 26, with a quiet fullscreen reading surface. No bookstore tab, account or speech subscription.
 
-**Current version: 0.6.0 (16).** Paper was previously called Still. The display name changed; the existing installation's bundle identifier and storage locations are preserved so an update keeps its library.
+**Current version 0.6.1 (17).** Paper was previously called Still. The existing installation keeps its bundle identifier and storage locations so an update preserves the library.
 
 <p><img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="Paper: a folded sheet with a highlighted line on charcoal"></p>
 
@@ -14,7 +14,8 @@ A personal, native iPhone reader that reads your books aloud, entirely on the de
 - Playback from 0.5× to 5.0× in 0.1 steps. Sonic performs pitch-synchronous speech tempo processing off the UI thread; 1× bypasses processing, and speed changes reuse cached original audio while retaining the source position. Word highlighting follows model timing; it is an estimate, rather than a separate forced-alignment pass.
 - While paused, tap a word to begin reading from it. While listening, a page tap only pauses. Play resumes the saved source-audio position, including within a sentence after reopening the app. Swipe right from the left half of the reading area during playback to replay the current paragraph. Two such swipes within 0.8 seconds go to the previous paragraph. The replay gesture does nothing while paused. Reader paragraphs have no long-press selection/context menu; add a bookmark from the Chapters sheet. While paused, scrolling away from the current line reveals a glass Back to reading button with an up/down arrow. It returns to that line above the player without seeking or starting narration, then disappears when the line is visible.
 - Continuous scroll samples a presentation-time projection of the audio clock on each display frame and paces steadily across each spoken line. Paragraph changes use a finite 220 ms ease shared across paragraph views, rather than continuously trailing a moving target. The line position remains adjustable. Focus & gestures offers 60 Hz and 120 Hz preferences (120 Hz by default). Following runs only on actual CADisplayLink callbacks, with a 60...120 Hz allowed range in ProMotion mode and a 60 Hz ceiling in standard mode, clamped to the screen capability. iOS controls the actual cadence for power, thermal and accessibility policies. Word highlighting is drawn natively without changing source text storage or publishing each word through SwiftUI; hidden estimates refresh when paused. Manual scrolling is locked during playback and restored when paused. Playback hides the app controls, pace, time and progress; entering the reader hides the system status bar.
-- Keep screen awake while listening applies only during active narration in the visible focused reader. Pausing, sleep-timer expiry, menus, alerts, the library and background scenes restore normal system Auto-Lock. It does not keep a paused page lit overnight.
+- **Keep screen awake while listening** applies only during visible, active narration. Pausing, preparation, menus, alerts and leaving the reader suspend display callbacks and restore normal Auto-Lock. With this setting off, scrolling still follows speech until iOS turns off the display.
+- Sleep-timer expiry saves your place inside the sentence, stops preloading and releases queued audio and speech models. Play rebuilds the queue from your saved place. An ordinary pause keeps audio ready for a quick resume. The sentence cache keeps only the two most recently used chapters and resets on book changes.
 - Shared reader/settings navigation groups Text & layout, Appearance, Focus & gestures and Listening. Tap the book title to open Chapters and bookmarks. Reader settings open from the player’s settings button; the duplicate overflow menu and player contents shortcut are removed. Playback controls live inside the reader; there is no library/tab mini-player. The paused reader uses larger transport buttons; its background cannot start playback through gaps in the panel.
 - Font sizes from 10–42 pt, built-in fonts or imported TTF/OTF/TTC files, justification, alignment, margins, line/paragraph/letter spacing, indent and hyphenation, with a live preview. The default paragraph gap is 8 pt, with no extra hidden paragraph padding. Existing untouched 18 pt defaults migrate once; custom spacing is retained.
 - System, light, sepia, dark, black and custom reading themes, a neutral interface accent and an independent highlight color.
@@ -63,6 +64,8 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 swift run ReaderChecks .
 # Real model test; writes Bella-sample.wav (ignored by Git).
 swift run ReaderSmoke .
+# Compare warm speech throughput with fresh engines in alternating order:
+swift run ReaderSmoke . --compare-compute
 # Unsigned device build, without installing anything:
 ./Tools/build-iphone.sh
 ```
@@ -77,7 +80,7 @@ See [validation notes](Docs/VALIDATION.md) and [release notes](CHANGELOG.md). Th
 
 Planning for the next working session is in [the session backlog](Docs/NEXT-SESSION.md), with a separate [ambience listening shortlist](Docs/AMBIENCE-SHORTLIST.md). These are plans and research; they do not change the installed app.
 
-For lightweight on-device memory checks, launch a Debug build with `--memory-profile`. It uses generated text, an isolated library and a fresh audio-cache folder; it samples physical footprint, tests both display modes and a speed change, then stops and releases models. `--speech-cpu-only` selects the comparison policy. `--compute-plan` reports anticipated operation assignments for the bundled models. These reports are not substitutes for a completed Instruments leak analysis; see [validation](Docs/VALIDATION.md).
+For lightweight on-device memory checks, launch a Debug build with `--memory-profile`. It uses generated text, an isolated library and a dedicated cache cleared at startup. The run samples physical footprint, tries both display modes and changes speed. A short sleep timer then exercises the regular stop path. On iOS the run checks whether the reader held the display awake and restored the idle timer. It leaves the user's refresh and keep-awake preferences unchanged. `--speech-cpu-only` selects the comparison policy. `--compute-plan` reports anticipated operation assignments for the bundled models. See [validation](Docs/VALIDATION.md) for measurements and remaining device checks.
 
 ## Screenshot
 
