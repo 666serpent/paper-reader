@@ -1,4 +1,5 @@
 import Foundation
+import KokoroPipeline
 
 /// Validates CoreML model presence for KokoroCoreML.
 enum ModelManager {
@@ -18,15 +19,12 @@ enum ModelManager {
 
     /// Check whether models exist to run inference.
     ///
-    /// Requires `kokoro_frontend.mlmodelc`, `kokoro_backend.mlmodelc`,
-    /// and a `voices/` directory.
+    /// Requires every part of ``KokoroPipeline`` and a `voices/` directory.
     static func modelsAvailable(at directory: URL) -> Bool {
         let fm = FileManager.default
-        let hasModels =
-            fm.fileExists(
-                atPath: directory.appendingPathComponent("kokoro_frontend.mlmodelc").path)
-            && fm.fileExists(
-                atPath: directory.appendingPathComponent("kokoro_backend.mlmodelc").path)
+        let hasModels = KokoroPipeline.modelNames.allSatisfy {
+            fm.fileExists(atPath: directory.appendingPathComponent("\($0).mlmodelc").path)
+        }
         let hasVoices = fm.fileExists(
             atPath: directory.appendingPathComponent("voices").path)
         return hasModels && hasVoices

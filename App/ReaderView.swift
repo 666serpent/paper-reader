@@ -7,6 +7,7 @@ struct ReaderView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.displayScale) private var displayScale
     let bookID: UUID
     @ViewState private var contents = false
     @ViewState private var voices = false
@@ -35,7 +36,7 @@ struct ReaderView: View {
         .reader(visible: showingPage, covered: covered, following: screenPolicy.followsPlayback, rate: store.readingRefreshRate)
     }
     private var screenPolicy: ReadingScreenPolicy {
-        ReadingScreenPolicy(keepAwake: store.keepAwake,
+        ReadingScreenPolicy(keepAwake: store.keepAwake, backgroundListening: store.backgroundListening,
                             readerVisible: showingPage && player.bookID == bookID,
                             sceneActive: scenePhase == .active,
                             playing: player.playing, preparing: player.generating,
@@ -118,8 +119,9 @@ struct ReaderView: View {
                         .opacity(player.playing ? 0 : 1).accessibilityHidden(player.playing)
                     ForEach(chapter.blocks) { block in
                         if block.kind == .image {
-                            if let book, let asset = block.asset, let url = store.asset(book, asset), let data = try? Data(contentsOf: url), let image = platformImage(data) {
-                                Button { imageData = data } label: { image.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 6)) }
+                            if let book, let asset = block.asset, let url = store.asset(book, asset),
+                               let image = StoredPicture.image(url, covering: CGSize(width: min(700, width) * displayScale, height: 0)) {
+                                Button { imageData = try? Data(contentsOf: url) } label: { image.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 6)) }
                                     .buttonStyle(.plain).accessibilityLabel("Open illustration")
                                     .allowsHitTesting(!player.playing)
                             }
@@ -322,7 +324,8 @@ struct ReaderView: View {
                 }.accessibilityLabel("Reader settings")
             }
             VStack(spacing: 4) {
-                estimateLabel
+                if player.settingUpSpeech { Text("Setting up voices for this device, just once…").lineLimit(1).minimumScaleFactor(0.8) }
+                else { estimateLabel }
                 if let until = player.sleepUntil { Text(until, style: .timer).monospacedDigit() }
             }.font(.caption).foregroundStyle(.secondary).allowsHitTesting(false)
         }

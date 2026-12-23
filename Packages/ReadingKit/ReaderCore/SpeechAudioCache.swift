@@ -13,6 +13,19 @@ public struct SpeechAudioCache: Sendable {
     public let targetBytes: Int64
     private let minimumFreeBytes: Int64
     private let availableCapacity: @Sendable () -> Int64?
+    private let ledger = Ledger()
+    /// Counts bytes as they change. Listing a full cache takes longer than
+    /// saving a sentence, so only the first store and evictions do it.
+    private final class Ledger: @unchecked Sendable {
+        private let lock = NSLock()
+        private var bytes: Int64?
+        private var stores = 0
+        var total: Int64? { lock.lock(); defer { lock.unlock() }; return bytes }
+        func set(_ value: Int64?) { lock.lock(); bytes = value; lock.unlock() }
+        func add(_ value: Int64) { lock.lock(); bytes = bytes.map { max(0, $0 + value) }; lock.unlock() }
+        /// Asking the system for free space is slow too: every 32nd sentence.
+        func countStore() -> Bool { lock.lock(); defer { lock.unlock(); stores += 1 }; return stores % 32 == 0 }
+    }
     public init(directory: URL, maximumBytes: Int64 = 256 * 1_024 * 1_024,
                 targetBytes: Int64 = 192 * 1_024 * 1_024, minimumFreeBytes: Int64 = 256 * 1_024 * 1_024,
                 availableCapacity: (@Sendable () -> Int64?)? = nil) {
@@ -39,39 +52,46 @@ public struct SpeechAudioCache: Sendable {
     }
     public func remove(_ key: String) {
         guard valid(key) else { return }
-        let entry = paths(key)
+        let entry = paths(key), before = size(entry.audio) + size(entry.metadata)
         for file in [entry.audio, entry.metadata] { try? FileManager.default.removeItem(at: file) }
+        if before > 0 { ledger.add(size(entry.audio) + size(entry.metadata) - before) }
     }
     /// Cache failures never fail narration. Close the WAV before publishing it;
     /// metadata is the commit marker for a complete audio/timing pair.
     @discardableResult public func store(_ buffer: AVAudioPCMBuffer, metadata: Data, for key: String) -> Bool {
-        let estimatedBytes = Int64(buffer.frameLength) * Int64(buffer.format.streamDescription.pointee.mBytesPerFrame) + Int64(metadata.count) + 4_096
+        let estimatedBytes = Int64(buffer.frameLength) * Int64(buffer.format.channelCount) * 2 + Int64(metadata.count) + 4_096
         guard valid(key), estimatedBytes <= maximumBytes else { return false }
         let temporary = directory.appendingPathComponent(".partial-\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: temporary) }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            trim()
+            if ledger.total == nil { trim() }
             try write(buffer, to: temporary)
             remove(key)
             let entry = paths(key)
             try FileManager.default.moveItem(at: temporary, to: entry.audio)
             try metadata.write(to: entry.metadata, options: .atomic)
-            touch(key)
-            trim(protecting: [key])
+            ledger.add(size(entry.audio) + size(entry.metadata))
+            if ledger.countStore() && shortage > 0 || (ledger.total ?? 0) > maximumBytes { trim(protecting: [key]) }
             return true
         } catch { remove(key); return false }
     }
     private func write(_ buffer: AVAudioPCMBuffer, to url: URL) throws {
-        let file = try AVAudioFile(forWriting: url, settings: buffer.format.settings)
+        // 16 bits are transparent for speech and half the size of the floats.
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: buffer.format.sampleRate,
+                                       AVNumberOfChannelsKey: buffer.format.channelCount, AVLinearPCMBitDepthKey: 16,
+                                       AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: buffer.format.commonFormat, interleaved: buffer.format.isInterleaved)
         try file.write(from: buffer)
     }
+    private var shortage: Int64 { max(0, minimumFreeBytes - (availableCapacity() ?? Int64.max)) }
     /// Evict least recently used complete entries to a low-water mark, not one
     /// file at a time. Also repair incomplete writes and clear abandoned temps.
     @discardableResult public func trim(protecting keys: Set<String> = []) -> Int64 {
         let entries = inventory(repair: true)
         var total = entries.reduce(Int64(0)) { $0 + $1.bytes }
-        let shortage = max(0, minimumFreeBytes - (availableCapacity() ?? Int64.max))
+        defer { ledger.set(total) }
+        let shortage = shortage
         guard total > maximumBytes || shortage > 0 else { return total }
         let target = min(targetBytes, max(0, total - shortage))
         for entry in entries.sorted(by: { $0.used < $1.used }) where total > target && !keys.contains(entry.key) {
@@ -87,6 +107,7 @@ public struct SpeechAudioCache: Sendable {
     public func clear() throws {
         if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        ledger.set(0)
     }
     private struct StoredEntry {
         let key: String

@@ -32,6 +32,41 @@ final class ReaderCoreTests: XCTestCase {
         XCTAssertEqual(restored.bookmarks, book.bookmarks); XCTAssertEqual(restored.chapters, book.chapters)
         XCTAssertNil(repo.assetURL(bookID: book.id, asset: "../../escape"))
     }
+    func testReadingPlaceIsSavedWithoutRewritingTheLibrary() throws {
+        let repo = try repository(); defer { try? FileManager.default.removeItem(at: repo.directory) }
+        var book = try BookImporter.read(fixture("illustrated.epub"), repository: repo)
+        let old = SavedReadingPlace(bookID: book.id, position: ReadingPosition(chapter: 0, segment: 1), resumeSourceSeconds: 0.5)
+        try repo.save([book])
+        let file = repo.directory.appendingPathComponent("library.json"), before = try Data(contentsOf: file)
+        let place = SavedReadingPlace(bookID: book.id, position: ReadingPosition(chapter: 1, segment: 0), resumeSourceSeconds: 1.5)
+        try repo.save(place)
+        XCTAssertEqual(try Data(contentsOf: file), before)
+        let restored = try XCTUnwrap(repo.load().first)
+        XCTAssertEqual(restored.position, place.position); XCTAssertEqual(restored.resumeSourceSeconds, 1.5)
+        // The library includes the place known when it is saved. A place from
+        // before that moment must not move the reader back.
+        book.position = ReadingPosition(chapter: 1, segment: 1); try repo.save([book]); try repo.save(old)
+        XCTAssertEqual(try repo.load().first?.position, book.position)
+    }
+    func testUnreadableLibraryIsKeptForRecovery() throws {
+        let repo = try repository(); defer { try? FileManager.default.removeItem(at: repo.directory) }
+        let damaged = Data("[{\"title\": 1}]".utf8)
+        try damaged.write(to: repo.directory.appendingPathComponent("library.json"))
+        XCTAssertThrowsError(try repo.load())
+        XCTAssertTrue(repo.isEmpty)
+        try repo.save([]); XCTAssertEqual(try repo.load().count, 0)
+        let kept = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: repo.directory, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("library-unreadable-") })
+        XCTAssertEqual(try Data(contentsOf: kept), damaged)
+    }
+    func testBookWithRemovedVoiceContinuesWithTheStandardVoice() throws {
+        let repo = try repository(); defer { try? FileManager.default.removeItem(at: repo.directory) }
+        var removed = Book(title: "A", chapters: []), kept = removed
+        removed.voiceID = "bf_emma"; removed.resumeSourceSeconds = 2; kept.voiceID = "am_michael"; kept.resumeSourceSeconds = 2
+        try repo.save([removed, kept])
+        let books = try repo.load()
+        XCTAssertEqual(books.map(\.voiceID), [Voice.standard, "am_michael"]); XCTAssertEqual(books.map(\.resumeSourceSeconds), [nil, 2])
+        XCTAssertEqual(Voice.all.count, 20)
+    }
     func testLongUnicodeTextSurvivesChunking() throws {
         let original = String(repeating: "naïve café 👨‍👩‍👧‍👦 世界 ", count: 100)
         let pieces = SpeechSegment.splitLong(original, limit: 280)

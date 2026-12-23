@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import UniformTypeIdentifiers
 import ReaderCore
 
@@ -111,11 +112,13 @@ struct LibraryView: View {
 
 struct CoverView: View {
     @EnvironmentObject var store: ReaderStore
+    @Environment(\.displayScale) private var displayScale
     let book: Book
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                if let name = book.cover, let url = store.asset(book, name), let data = try? Data(contentsOf: url), let image = platformImage(data) {
+                if let name = book.cover, let url = store.asset(book, name),
+                   let image = StoredPicture.image(url, covering: CGSize(width: geo.size.width * displayScale, height: geo.size.height * displayScale)) {
                     image.resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height).clipped()
                 } else {
                     LinearGradient(colors: [Color(red: 0.29, green: 0.28, blue: 0.26), Color(red: 0.12, green: 0.12, blue: 0.11)], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -131,6 +134,31 @@ struct CoverView: View {
                 }
             }.clipShape(RoundedRectangle(cornerRadius: 5))
         }.accessibilityLabel("Cover of \(book.title)")
+    }
+}
+
+/// Pictures decoded once, at the size they are shown. The original files would
+/// otherwise be read and decoded again whenever a view is evaluated.
+@MainActor enum StoredPicture {
+    private static let cache: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>(); cache.totalCostLimit = 64 * 1_024 * 1_024; return cache
+    }()
+    /// - Parameter pixels: the area the decoded picture has to cover.
+    static func image(_ url: URL, covering pixels: CGSize) -> Image? {
+        let key = "\(Int(pixels.width))x\(Int(pixels.height))|\(url.path)" as NSString
+        if let picture = cache.object(forKey: key) { return Image(picture, scale: 1, label: Text("Picture")) }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              var width = properties[kCGImagePropertyPixelWidth] as? Double,
+              var height = properties[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0 else { return nil }
+        if (properties[kCGImagePropertyOrientation] as? Int ?? 1) > 4 { swap(&width, &height) }
+        let scale = min(1, max(pixels.width / width, pixels.height / height))
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceShouldCacheImmediately: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: Int(max(1, max(width, height) * scale).rounded(.up))]
+        guard let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        cache.setObject(picture, forKey: key, cost: picture.bytesPerRow * picture.height)
+        return Image(picture, scale: 1, label: Text("Picture"))
     }
 }
 

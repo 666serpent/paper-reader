@@ -11,12 +11,15 @@ import Darwin
     private let ambienceNode = AVAudioPlayerNode()
     private var ambienceBuffer: AVAudioPCMBuffer?
     private var ambienceScheduled = false
-    private let conversionQueue = DispatchQueue(label: "Paper.SpeechTempo", qos: .userInitiated)
+    private let conversionQueue = DispatchQueue(label: "Paper.SpeechTempo", qos: .utility)
     private var generation = Generation()
     private var requests: [Request] = []
     private var timeline: [Span] = []
     private var outputCursor: Int64 = 0
     private var resumeFrame: Int64 = 0
+    /// The render clock ends with the engine, whether it was paused here or
+    /// stopped by the system. This is the last frame it reported.
+    private var heardFrame: Int64 = 0
     private var wantsPlayback = false
     private var selectedRate: Float = 1
     // Native offline tests may opt into the production dispatch path too.
@@ -66,7 +69,7 @@ import Darwin
             // Reprocess only unplayed source PCM. Stale conversions and node
             // completions cannot advance the new timeline.
             generation.cancel(); generation = Generation()
-            node.stop(); outputCursor = 0; timeline.removeAll(); resumeFrame = source
+            node.stop(); outputCursor = 0; timeline.removeAll(); resumeFrame = source; heardFrame = source
             let finished = requests.filter { $0.end <= source }
             requests.removeAll { $0.end <= source }
             for request in requests { convert(request, from: source) }
@@ -79,11 +82,11 @@ import Darwin
     public var sampleTime: AVAudioFramePosition {
         guard let render = node.lastRenderTime,
               render.isSampleTimeValid || render.isHostTimeValid,
-              let time = node.playerTime(forNodeTime: render) else { return resumeFrame }
+              let time = node.playerTime(forNodeTime: render) else { return heardFrame }
         let latency = engine.isInManualRenderingMode ? 0 : engine.outputNode.presentationLatency
         let output = max(0, time.sampleTime - Int64(latency * Self.sampleRate))
-        if let span = timeline.first(where: { output < $0.outputEnd }) { return span.sourceFrame(at: output) }
-        return timeline.last?.sourceEnd ?? resumeFrame
+        heardFrame = timeline.first { output < $0.outputEnd }?.sourceFrame(at: output) ?? timeline.last?.sourceEnd ?? resumeFrame
+        return heardFrame
     }
     /// Display-only projection from the last audio render quantum to the next
     /// presentation frame. Audible accounting and pause/resume use sampleTime.
@@ -93,7 +96,8 @@ import Darwin
               let time = node.playerTime(forNodeTime: render), time.isSampleTimeValid else { return sampleTime }
         let elapsed = AVAudioTime.seconds(forHostTime: mach_absolute_time()) - AVAudioTime.seconds(forHostTime: render.hostTime)
         let lookAhead = seconds.isFinite ? min(0.05, max(0, seconds)) : 0
-        let advance = min(0.05, max(0, elapsed + lookAhead))
+        // One render quantum, which the audio session may lengthen, plus a frame.
+        let advance = min(0.12, max(0, elapsed + lookAhead))
         let output = max(0, time.sampleTime + Int64(advance * Self.sampleRate) - Int64(engine.outputNode.presentationLatency * Self.sampleRate))
         if let span = timeline.first(where: { output < $0.outputEnd }) { return span.sourceFrame(at: output) }
         return timeline.last?.sourceEnd ?? resumeFrame
@@ -114,7 +118,9 @@ import Darwin
             catch { onError?(error) }
             return
         }
-        conversionQueue.async { [weak self] in
+        // Only the sentence heard next is urgent. The rest can take the slower,
+        // more efficient cores.
+        conversionQueue.async(qos: request.start <= source ? .userInitiated : .utility, flags: .enforceQoS) { [weak self] in
             guard !token.cancelled else { return }
             do {
                 let buffer = try SpeechTempo.buffer(request.buffer, offset: offset, rate: speed)
@@ -164,10 +170,15 @@ import Darwin
         if !engine.isRunning { engine.prepare(); try engine.start() }
         startAmbience()
     }
-    public func pause() { wantsPlayback = false; node.pause(); ambienceNode.pause() }
+    /// Also stops the audio hardware, which otherwise keeps rendering silence.
+    /// Scheduled speech stays in place for the next play.
+    public func pause() {
+        _ = sampleTime
+        wantsPlayback = false; node.pause(); ambienceNode.pause(); engine.pause()
+    }
     public func stop() {
         wantsPlayback = false; generation.cancel(); generation = Generation()
-        node.stop(); requests.removeAll(); timeline.removeAll(); outputCursor = 0; resumeFrame = 0
+        node.stop(); requests.removeAll(); timeline.removeAll(); outputCursor = 0; resumeFrame = 0; heardFrame = 0
         ambienceNode.stop(); ambienceScheduled = false; engine.stop(); engine.reset()
     }
 }

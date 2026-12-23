@@ -138,6 +138,34 @@ final class NarrationAudioTests: XCTestCase {
         }
     }
 
+    func testPauseStopsTheHardwareAndResumesAtTheSameSample() throws {
+        var description = AudioComponentDescription(componentType: kAudioUnitType_Mixer, componentSubType: kAudioUnitSubType_MultiChannelMixer, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+        guard AudioComponentFindNext(nil, &description) != nil else { throw XCTSkip("Run the native ReaderAudioTests scheme for audio-unit checks.") }
+        try MainActor.assumeIsolated {
+            let audio = NarrationAudio()
+            defer { audio.stop() }
+            try audio.engine.enableManualRenderingMode(.offline, format: NarrationAudio.format, maximumFrameCount: 4096)
+            let pcm = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 48_000)!
+            pcm.frameLength = 48_000
+            for index in 0..<48_000 { pcm.floatChannelData![0][index] = Float(index) / 48_000 }
+            audio.schedule(pcm, at: 0) {}
+            let output = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 4096)!
+            var heard: [Float] = []
+            for _ in 0..<3 {
+                try audio.play()
+                XCTAssertTrue(audio.isRunning)
+                XCTAssertEqual(try audio.engine.renderOffline(4096, to: output), .success)
+                heard += UnsafeBufferPointer(start: output.floatChannelData![0], count: 4096)
+                audio.pause()
+                XCTAssertFalse(audio.isRunning)
+                XCTAssertEqual(audio.sampleTime, Int64(heard.count))
+                audio.pause()
+                XCTAssertEqual(audio.sampleTime, Int64(heard.count))
+            }
+            for (index, value) in heard.enumerated() { XCTAssertEqual(value, Float(index) / 48_000, accuracy: 0.0001) }
+        }
+    }
+
     func testScheduledSentencesHaveNoSilentBoundaryAtNormalAndFastRates() throws {
         var description = AudioComponentDescription(componentType: kAudioUnitType_FormatConverter, componentSubType: kAudioUnitSubType_NewTimePitch, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
         guard AudioComponentFindNext(nil, &description) != nil else {
@@ -276,6 +304,21 @@ final class SpeechAudioCacheTests: XCTestCase {
         let names = Set(try FileManager.default.contentsOfDirectory(atPath: path.path))
         XCTAssertEqual(names, ["a.wav", "a.json", "c.wav", "c.json"])
         XCTAssertEqual(pcm.floatChannelData![0][0], 0.25)
+    }
+    func testStoredSpeechIsCompactAccurateAndStaysWithinTheLimit() throws {
+        let path = try directory(), pcm = buffer()
+        for index in 0..<1_000 { pcm.floatChannelData![0][index] = sin(Float(index) / 7) * 0.9 }
+        let cache = SpeechAudioCache(directory: path, maximumBytes: 30_000, targetBytes: 20_000, minimumFreeBytes: 0)
+        for index in 0..<20 {
+            XCTAssertTrue(cache.store(pcm, metadata: Data("[]".utf8), for: "s\(index)"))
+            XCTAssertLessThanOrEqual(cache.byteCount, 30_000)
+        }
+        let file = try AVAudioFile(forReading: XCTUnwrap(cache.entry(for: "s19")).audio)
+        XCTAssertEqual(file.fileFormat.streamDescription.pointee.mBitsPerChannel, 16)
+        let read = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1_000)!
+        try file.read(into: read)
+        XCTAssertEqual(read.frameLength, 1_000)
+        for index in 0..<1_000 { XCTAssertEqual(read.floatChannelData![0][index], pcm.floatChannelData![0][index], accuracy: 1.0 / 32_000) }
     }
     func testIncompleteEntriesAndAbandonedWritesAreRepaired() throws {
         let path = try directory()

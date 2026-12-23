@@ -16,19 +16,29 @@ final class MobileSynthesisBudgetTests: XCTestCase {
         let tokenizer = try Tokenizer.loadFromBundle()
         let phrase = "həlˈoʊ wˈɜːld, ðɪs ɪz ə lˈɒŋɡ sˈɛntəns wɪð mˈɛni wˈɜːdz. "
         let original = String(repeating: phrase, count: 8).trimmingCharacters(in: .whitespaces)
-        let chunks = KokoroEngine.chunkPhonemes(original, maxPhonemes: KokoroEngine.phoneMaxTokens - 7)
+        let chunks = KokoroEngine.chunkPhonemes(original, maxPhonemes: KokoroEngine.maxTokens - 7)
         XCTAssertGreaterThan(chunks.count, 1)
         XCTAssertEqual(chunks.joined(separator: " "), original)
         for chunk in chunks {
             let tokens = tokenizer.encode(chunk, maxLength: Int.max)
-            XCTAssertLessThanOrEqual(tokens.count, KokoroEngine.phoneMaxTokens)
+            XCTAssertLessThanOrEqual(tokens.count, KokoroEngine.maxTokens)
             XCTAssertGreaterThan(tokens.count, 2)
         }
-        XCTAssertLessThan(KokoroEngine.phoneMaxTokens, 128)
+    }
+
+    func testSpeechTooLongForOnePredictionIsSplitAtPunctuationWithoutLosingTokens() throws {
+        let tokenizer = try Tokenizer.loadFromBundle()
+        for (text, mark) in [("wˈʌn tˈuː, θɹˈiː fˈɔːɹ fˈaɪv", ","), ("wˈʌn tˈuː θɹˈiː fˈɔːɹ fˈaɪv", " ")] {
+            let tokens = tokenizer.encode(text, maxLength: Int.max), halves = Array(KokoroEngine.halves(of: tokens))
+            XCTAssertEqual(halves.count, 2)
+            XCTAssertEqual(halves.flatMap { $0.dropFirst().dropLast() }, Array(tokens.dropFirst().dropLast()))
+            XCTAssertEqual(halves[0].dropLast().last, tokenizer.encode(mark, maxLength: Int.max)[1])
+            XCTAssertTrue(halves.allSatisfy { $0.first == Tokenizer.bosId && $0.last == Tokenizer.eosId })
+        }
     }
 
     func testShortPhraseKeepsItsOriginalPhonemes() {
         let original = "həlˈoʊ wˈɜːld."
-        XCTAssertEqual(KokoroEngine.chunkPhonemes(original, maxPhonemes: KokoroEngine.phoneMaxTokens - 7), [original])
+        XCTAssertEqual(KokoroEngine.chunkPhonemes(original, maxPhonemes: KokoroEngine.maxTokens - 7), [original])
     }
 }

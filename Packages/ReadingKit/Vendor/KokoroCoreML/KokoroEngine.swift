@@ -1,16 +1,19 @@
-// Modified for Paper: bundled models, configurable CPU/Neural Engine inference, British phonemizer,
-// dedicated synthesis thread, word timing, bounded mobile inference and minimum input guards.
+// Modified for Paper: bundled models, Neural Engine inference through KokoroPipeline, British
+// phonemizer, dedicated synthesis thread with a per-request quality of service, word timing,
+// releasable models, bounded inference and minimum input guards.
 // Upstream license retained.
 @preconcurrency import AVFoundation
 import Accelerate
 import CoreML
 import Foundation
+import KokoroPipeline
 import os
 
 /// High-quality text-to-speech engine using Kokoro-82M CoreML models.
 ///
-/// Uses a single dynamic frontend (predictor, CPU) + backend (decoder, GPU)
-/// CoreML model pair. Accepts any token count up to 512 — no fixed buckets.
+/// Text becomes phoneme tokens here; ``KokoroPipeline`` turns up to 128 of them
+/// at a time into audio, mostly on the Neural Engine. Longer text is spoken in
+/// pieces on one timeline.
 ///
 /// ```swift
 /// let engine = try KokoroEngine(modelDirectory: myModelPath)
@@ -47,21 +50,8 @@ public final class KokoroEngine: @unchecked Sendable {
     /// Valid speed range for synthesis.
     static let speedRange: ClosedRange<Float> = 0.5...2.0
 
-    /// The dynamic decoder's activation memory grows with utterance duration.
-    /// A 268-character Nicole sentence exceeded the iPhone's 3 GB process limit.
-    /// Keep mobile predictions small; concatenate their audio on one timeline.
-    static let phoneMaxTokens = 96
-    #if os(iOS)
-    static let maxTokens = phoneMaxTokens
-    #else
-    static let maxTokens = 512
-    #endif
-
-    /// Number of random phase channels for the iSTFTNet vocoder.
-    private static let numPhases = 9
-
-    /// Style content dimension (first half of the full 256-dim style vector).
-    private static let sContentDim = VoiceStore.styleDim / 2
+    /// Longest token sequence the duration model accepts, boundaries included.
+    static let maxTokens = KokoroPipeline.maxTokens
 
     /// Safety margin subtracted from max tokens when chunking phonemes.
     private static let tokenPadding = 7
@@ -118,22 +108,6 @@ public final class KokoroEngine: @unchecked Sendable {
     /// RMS drop ratio that signals the speech-tail → EOS-schwa transition (≈12 dB).
     private static let trailingEOSDropRatio: Float = 4.0
 
-    private enum Feature {
-        static let inputIds = "input_ids"
-        static let attentionMask = "attention_mask"
-        static let refS = "ref_s"
-        static let randomPhases = "random_phases"
-        static let audio = "audio"
-        static let audioLength = "audio_length_samples"
-        static let predDurClamped = "pred_dur_clamped"
-        static let speed = "speed"
-        static let asr = "asr"
-        static let f0Pred = "F0_pred"
-        static let nPred = "N_pred"
-        static let sContent = "s_content"
-        static let har = "har"
-    }
-
     private static let logger = Logger(
         subsystem: "com.kokorocoreml", category: "KokoroEngine")
     private static let predictionLog = OSLog(subsystem: "app.paper.reader", category: .pointsOfInterest)
@@ -148,27 +122,22 @@ public final class KokoroEngine: @unchecked Sendable {
 
     private let phonemizer: any Phonemizer
     private let g2pLock = NSLock()
-    private let synthesizeLock = NSLock()
     private let tokenizer: Tokenizer
     private let voiceStore: VoiceStore
-    private var _frontend: MLModel?
-    private var _backend: MLModel?
-    private var _loadError: Error?
-    private let _loadCondition = NSCondition()
+    // Only the synthesis thread opens and uses the models.
+    private var pipeline: KokoroPipeline?
+    private var computeUnits: MLComputeUnits
+    private let modelDirectory: URL
     private let _isReady = OSAllocatedUnfairLock(initialState: false)
 
-    /// Whether the engine has completed background warmup.
+    /// Whether the models are open.
     public var isReady: Bool { _isReady.withLock { $0 } }
 
     /// Creates a KokoroEngine from cached models.
     ///
-    /// Returns immediately — models load and warm up in the background.
-    /// Synthesis calls block until loading completes. Check ``isReady``
-    /// to know when warmup is fully done.
+    /// Models open with the first synthesis.
     /// Keep the legacy forceCPU argument for clients; explicit computeUnits
-    /// applies to both stages. Core ML chooses supported operations on each unit.
-    private let computeUnits: MLComputeUnits
-
+    /// applies to every stage the Neural Engine supports.
     public init(
         modelDirectory: URL,
         phonemizer: (any Phonemizer)? = nil,
@@ -193,27 +162,46 @@ public final class KokoroEngine: @unchecked Sendable {
         self.voiceStore = try VoiceStore(
             directory: modelDirectory.appendingPathComponent("voices"))
 
-        let fePath = modelDirectory.appendingPathComponent("kokoro_frontend.mlmodelc")
-        let bePath = modelDirectory.appendingPathComponent("kokoro_backend.mlmodelc")
+        self.modelDirectory = modelDirectory
+    }
 
-        Self.logger.info("Loading dynamic frontend+backend (max \(Self.maxTokens) tokens)")
-
-        let engine = self
-        let thread = Thread {
-            autoreleasepool { engine.loadAndWarmUp(frontendURL: fePath, backendURL: bePath) }
+    /// Selects the processors for the next synthesis, which reopens the models
+    /// if they change.
+    public func use(_ units: MLComputeUnits) {
+        try? Self.synthesisThread.run { [self] in
+            guard units != computeUnits else { return }
+            computeUnits = units
+            pipeline = nil
+            _isReady.withLock { $0 = false }
         }
-        thread.stackSize = 8 * 1024 * 1024
-        thread.qualityOfService = .userInitiated
-        thread.start()
+    }
+
+    /// iOS translates a model for the Neural Engine when an installed app opens
+    /// it for the first time, which takes seconds. These steps do that ahead of
+    /// the first synthesis; a waiting request can run between them.
+    public static let openingSteps = KokoroPipeline.lengthCount
+    public func openModels(step: Int) throws {
+        try Self.synthesisThread.run(quality: .utility) { [self] in try openedPipeline().open(length: step) }
+    }
+
+    private func openedPipeline() throws -> KokoroPipeline {
+        if let pipeline { return pipeline }
+        let opened = try KokoroPipeline(directory: modelDirectory, computeUnits: computeUnits)
+        pipeline = opened
+        _isReady.withLock { $0 = true }
+        return opened
     }
 
     // MARK: - Synthesis
 
     /// Synthesize text to PCM audio samples.
+    ///
+    /// Use `.utility` for speech prepared ahead of the listener. It runs on the
+    /// efficiency cores; `.userInitiated` is for a listener who is waiting.
     public func synthesize(
-        text: String, voice: String, speed: Float = 1.0
+        text: String, voice: String, speed: Float = 1.0, quality: QualityOfService = .userInitiated
     ) throws -> SynthesisResult {
-        try Self.synthesisThread.run { [self] in
+        try Self.synthesisThread.run(quality: quality) { [self] in
             let t0 = CFAbsoluteTimeGetCurrent()
             let clampedSpeed = Self.clampSpeed(speed)
             let (fullPhonemes, words) = prepareAlignedText(text)
@@ -270,15 +258,17 @@ public final class KokoroEngine: @unchecked Sendable {
         var sourceCursor = 0
         var intervals: [Int: (start: Double, end: Double)] = [:]
 
-        for tokenIds in mergedIds {
-            totalTokens += tokenIds.count
-
+        var pending = mergedIds[...]
+        while let tokenIds = pending.popFirst() {
             try autoreleasepool {
                 let styleVector = try voiceStore.embedding(
                     for: voice, tokenCount: tokenIds.count - 2)
 
-                var (samples, durations, leadingTrim) = try synthesizeChunk(
+                guard let chunk = try synthesizeChunk(
                     tokenIds: tokenIds, styleVector: styleVector, speed: speed)
+                else { pending = Self.halves(of: tokenIds) + pending; return }
+                var (samples, durations, leadingTrim) = chunk
+                totalTokens += tokenIds.count
 
                 Self.applyFades(&samples)
                 if !allSamples.isEmpty {
@@ -327,12 +317,14 @@ public final class KokoroEngine: @unchecked Sendable {
         var allDurations: [Int] = []
         var totalTokens = 0
 
-        for tokenIds in mergedIds {
-            totalTokens += tokenIds.count
-
+        var pending = mergedIds[...]
+        while let tokenIds = pending.popFirst() {
             try autoreleasepool {
-                var (samples, durations, _) = try synthesizeChunk(
+                guard let chunk = try synthesizeChunk(
                     tokenIds: tokenIds, styleVector: styleVector, speed: speed)
+                else { pending = Self.halves(of: tokenIds) + pending; return }
+                var (samples, durations, _) = chunk
+                totalTokens += tokenIds.count
 
                 Self.applyFades(&samples)
                 if !allSamples.isEmpty {
@@ -526,162 +518,6 @@ public final class KokoroEngine: @unchecked Sendable {
         voiceStore.registerVoice(name: name, embedding: embedding)
     }
 
-    // MARK: - Loading & Warmup
-
-    /// Block until both models are loaded, or throw if loading failed.
-    private func awaitModels() throws -> (frontend: MLModel, backend: MLModel) {
-        _loadCondition.lock()
-        defer { _loadCondition.unlock() }
-        while _frontend == nil || _backend == nil {
-            if let error = _loadError { throw error }
-            _loadCondition.wait()
-        }
-        return (_frontend!, _backend!)
-    }
-
-    /// Load both models in parallel and warm each up.
-    ///
-    /// Timeline:
-    /// ```
-    /// Thread A: fe_load → fe_warmup ──────────── be_warmup → isReady
-    /// Thread B: be_load (GPU shader compile) ──┘
-    /// ```
-    /// Frontend warmup overlaps with backend GPU shader compilation.
-    private func loadAndWarmUp(frontendURL: URL, backendURL: URL) {
-        let feConfig = MLModelConfiguration()
-        feConfig.computeUnits = computeUnits
-        let beConfig = MLModelConfiguration()
-        beConfig.computeUnits = computeUnits
-
-        func load(_ url: URL, configuration: MLModelConfiguration) throws -> MLModel {
-            do { return try MLModel(contentsOf: url, configuration: configuration) }
-            catch {
-                guard configuration.computeUnits == .cpuAndNeuralEngine else { throw error }
-                Self.logger.warning("CPU + Neural Engine load failed; retrying this model on CPU: \(error.localizedDescription)")
-                let fallback = MLModelConfiguration(); fallback.computeUnits = .cpuOnly
-                return try MLModel(contentsOf: url, configuration: fallback)
-            }
-        }
-
-        // Start backend on a separate thread (GPU shader compilation is the slow part)
-        var loadedBE: MLModel?
-        var beError: Error?
-        let beSem = DispatchSemaphore(value: 0)
-
-        let beThread = Thread {
-            do {
-                loadedBE = try autoreleasepool { try load(backendURL, configuration: beConfig) }
-            } catch {
-                beError = error
-            }
-            beSem.signal()
-        }
-        beThread.stackSize = 8 * 1024 * 1024
-        beThread.qualityOfService = .userInitiated
-        beThread.start()
-
-        // Load frontend on this thread
-        let loadedFE: MLModel
-        do {
-            loadedFE = try load(frontendURL, configuration: feConfig)
-        } catch {
-            beSem.wait()
-            _loadCondition.lock()
-            _loadError = error
-            _loadCondition.broadcast()
-            _loadCondition.unlock()
-            return
-        }
-
-        // Frontend loaded — warm it while backend is still compiling
-        let feWarmupOutput = warmUpFrontend(loadedFE)
-
-        // Wait for backend
-        beSem.wait()
-
-        guard let be = loadedBE else {
-            _loadCondition.lock()
-            _loadError = beError ?? KokoroError.inferenceFailed("Backend load failed")
-            _loadCondition.broadcast()
-            _loadCondition.unlock()
-            return
-        }
-
-        Self.logger.info("Models loaded, warming up backend...")
-
-        // Warm backend with real frontend output
-        if let output = feWarmupOutput {
-            warmUpBackend(be, frontendOutput: output)
-        }
-
-        // Core ML model instances must not predict concurrently. Keep both
-        // models private until warmup finishes, so an early preview cannot
-        // race the backend's first prediction on the loading thread.
-        _loadCondition.lock()
-        _frontend = loadedFE
-        _backend = be
-        _isReady.withLock { $0 = true }
-        _loadCondition.broadcast()
-        _loadCondition.unlock()
-        Self.logger.info("Engine ready")
-    }
-
-    private func warmUpFrontend(_ model: MLModel) -> MLFeatureProvider? {
-        do {
-            let n = 4
-            let ids = [0, 50, 1, 0]
-            let inputIds = try MLMultiArray(shape: [1, n as NSNumber], dataType: .int32)
-            let mask = try MLMultiArray(shape: [1, n as NSNumber], dataType: .int32)
-            let refS = try MLMultiArray(
-                shape: [1, VoiceStore.styleDim as NSNumber], dataType: .float32)
-            let phases = try MLMultiArray(
-                shape: [1, Self.numPhases as NSNumber], dataType: .float32)
-            let speed = try MLMultiArray(shape: [1], dataType: .float32)
-
-            for i in 0..<n { inputIds[i] = ids[i] as NSNumber; mask[i] = 1 }
-            for i in 0..<VoiceStore.styleDim { refS[i] = 0 }
-            for i in 0..<Self.numPhases { phases[i] = 0 }
-            speed[0] = 1.0
-
-            let input = try MLDictionaryFeatureProvider(dictionary: [
-                Feature.inputIds: MLFeatureValue(multiArray: inputIds),
-                Feature.attentionMask: MLFeatureValue(multiArray: mask),
-                Feature.refS: MLFeatureValue(multiArray: refS),
-                Feature.speed: MLFeatureValue(multiArray: speed),
-                Feature.randomPhases: MLFeatureValue(multiArray: phases),
-            ])
-            return try model.prediction(from: input)
-        } catch {
-            Self.logger.warning("Frontend warmup failed (non-fatal): \(error.localizedDescription)")
-            return nil
-        }
-    }
-
-    private func warmUpBackend(_ model: MLModel, frontendOutput: MLFeatureProvider) {
-        do {
-            guard let asr = frontendOutput.featureValue(for: Feature.asr)?.multiArrayValue,
-                let f0Pred = frontendOutput.featureValue(for: Feature.f0Pred)?.multiArrayValue,
-                let nPred = frontendOutput.featureValue(for: Feature.nPred)?.multiArrayValue,
-                let har = frontendOutput.featureValue(for: Feature.har)?.multiArrayValue
-            else { return }
-
-            let sContent = try MLMultiArray(
-                shape: [1, Self.sContentDim as NSNumber], dataType: .float32)
-            for i in 0..<Self.sContentDim { sContent[i] = 0 }
-
-            let input = try MLDictionaryFeatureProvider(dictionary: [
-                Feature.asr: MLFeatureValue(multiArray: asr),
-                Feature.f0Pred: MLFeatureValue(multiArray: f0Pred),
-                Feature.nPred: MLFeatureValue(multiArray: nPred),
-                Feature.sContent: MLFeatureValue(multiArray: sContent),
-                Feature.har: MLFeatureValue(multiArray: har),
-            ])
-            _ = try model.prediction(from: input)
-        } catch {
-            Self.logger.warning("Backend warmup failed (non-fatal): \(error.localizedDescription)")
-        }
-    }
-
     // MARK: - Private
 
     private static func clampSpeed(_ speed: Float) -> Float {
@@ -785,23 +621,32 @@ public final class KokoroEngine: @unchecked Sendable {
         return chunks
     }
 
-    /// Synthesize a single chunk of token IDs.
-    ///
-    /// Creates input tensors at the exact token count — no padding.
-    /// Dynamic CoreML model handles variable-length inputs.
+    /// Synthesize a single chunk of token IDs, or nil if its speech is longer
+    /// than one prediction can hold.
     private func synthesizeChunk(
         tokenIds: [Int],
         styleVector: [Float],
         speed: Float
-    ) throws -> (samples: [Float], durations: [Int], leadingTrim: Int) {
+    ) throws -> (samples: [Float], durations: [Int], leadingTrim: Int)? {
         try Self.synthesisThread.run { [self] in
             try predictChunk(tokenIds: tokenIds, styleVector: styleVector, speed: speed)
         }
     }
 
+    /// Splits a slow passage at the punctuation, or else the space, nearest its middle.
+    static func halves(of tokenIds: [Int]) -> ArraySlice<[Int]> {
+        let inner = Array(tokenIds.dropFirst().dropLast()), middle = inner.count / 2
+        // Kokoro vocab: ;=1 :=2 ,=3 .=4 !=5 ?=6 —=9 …=10 space=16
+        func nearest(_ matches: (Int) -> Bool) -> Int? {
+            (inner.count / 4..<inner.count * 3 / 4).filter { matches(inner[$0]) }.min { abs($0 - middle) < abs($1 - middle) }
+        }
+        let cut = nearest { (1...6).contains($0) || $0 == 9 || $0 == 10 } ?? nearest { $0 == 16 } ?? middle
+        return [inner[...cut], inner[(cut + 1)...]].filter { !$0.isEmpty }.map { [Tokenizer.bosId] + $0 + [Tokenizer.eosId] }[...]
+    }
+
     private func predictChunk(
         tokenIds: [Int], styleVector: [Float], speed: Float
-    ) throws -> (samples: [Float], durations: [Int], leadingTrim: Int) {
+    ) throws -> (samples: [Float], durations: [Int], leadingTrim: Int)? {
         // Modified for Paper: symbols discarded by the tokenizer must never
         // reach a model whose sequence dimension has a lower bound of three.
         guard tokenIds.count >= 3 else { return ([], [], 0) }
@@ -810,94 +655,11 @@ public final class KokoroEngine: @unchecked Sendable {
                 tokenCount: tokenIds.count, maxTokens: Self.maxTokens)
         }
 
-        let (frontend, backend) = try awaitModels()
-
-        synthesizeLock.lock()
-        defer { synthesizeLock.unlock() }
-
-        let n = tokenIds.count
         let signpost = OSSignpostID(log: Self.predictionLog)
-        os_signpost(.begin, log: Self.predictionLog, name: "Kokoro prediction", signpostID: signpost, "tokens=%d", n)
+        os_signpost(.begin, log: Self.predictionLog, name: "Kokoro prediction", signpostID: signpost, "tokens=%d", tokenIds.count)
         defer { os_signpost(.end, log: Self.predictionLog, name: "Kokoro prediction", signpostID: signpost) }
 
-        // Create tensors at exact token count — no padding
-        let inputIds = try MLMultiArray(shape: [1, n as NSNumber], dataType: .int32)
-        let mask = try MLMultiArray(shape: [1, n as NSNumber], dataType: .int32)
-        let refS = try MLMultiArray(
-            shape: [1, VoiceStore.styleDim as NSNumber], dataType: .float32)
-        let sContent = try MLMultiArray(
-            shape: [1, Self.sContentDim as NSNumber], dataType: .float32)
-        let randomPhases = try MLMultiArray(
-            shape: [1, Self.numPhases as NSNumber], dataType: .float32)
-        let speedArray = try MLMultiArray(shape: [1], dataType: .float32)
-
-        MLArrayHelpers.fillTokenInputs(
-            from: tokenIds, into: inputIds, mask: mask, maxLength: n)
-        MLArrayHelpers.fillStyleArray(from: styleVector, into: refS)
-        speedArray[0] = speed as NSNumber
-
-        let phasePtr = randomPhases.dataPointer.assumingMemoryBound(to: Float.self)
-        for i in 0..<Self.numPhases {
-            phasePtr[i] = Float.random(in: 0..<(2 * .pi))
-        }
-
-        // --- Frontend (configured compute units) ---
-        let frontendInput = try MLDictionaryFeatureProvider(dictionary: [
-            Feature.inputIds: MLFeatureValue(multiArray: inputIds),
-            Feature.attentionMask: MLFeatureValue(multiArray: mask),
-            Feature.refS: MLFeatureValue(multiArray: refS),
-            Feature.speed: MLFeatureValue(multiArray: speedArray),
-            Feature.randomPhases: MLFeatureValue(multiArray: randomPhases),
-        ])
-
-        let feOutput = try frontend.prediction(from: frontendInput)
-
-        guard let asr = feOutput.featureValue(for: Feature.asr)?.multiArrayValue,
-            let f0Pred = feOutput.featureValue(for: Feature.f0Pred)?.multiArrayValue,
-            let nPred = feOutput.featureValue(for: Feature.nPred)?.multiArrayValue,
-            let har = feOutput.featureValue(for: Feature.har)?.multiArrayValue
-        else {
-            throw KokoroError.inferenceFailed("Missing frontend outputs")
-        }
-
-        // --- Backend (configured compute units) ---
-        MLArrayHelpers.fillStyleArray(from: styleVector, into: sContent, dim: Self.sContentDim)
-
-        let backendInput = try MLDictionaryFeatureProvider(dictionary: [
-            Feature.asr: MLFeatureValue(multiArray: asr),
-            Feature.f0Pred: MLFeatureValue(multiArray: f0Pred),
-            Feature.nPred: MLFeatureValue(multiArray: nPred),
-            Feature.sContent: MLFeatureValue(multiArray: sContent),
-            Feature.har: MLFeatureValue(multiArray: har),
-        ])
-
-        let beOutput = try backend.prediction(from: backendInput)
-
-        guard let audio = beOutput.featureValue(for: Feature.audio)?.multiArrayValue else {
-            throw KokoroError.inferenceFailed("Missing audio output")
-        }
-
-        // Durations and audio length from frontend
-        let durations: [Int]
-        if let predDur = feOutput.featureValue(for: Feature.predDurClamped)?.multiArrayValue {
-            durations = (0..<min(predDur.count, tokenIds.count)).map { predDur[$0].intValue }
-        } else {
-            durations = []
-        }
-
-        let validSamples: Int
-        if let lengthArray = feOutput.featureValue(for: Feature.audioLength)?.multiArrayValue,
-            lengthArray[0].intValue > 0, lengthArray[0].intValue <= audio.count
-        {
-            validSamples = lengthArray[0].intValue
-        } else if !durations.isEmpty {
-            let totalFrames = durations.reduce(0, +)
-            validSamples = min(totalFrames * Self.hopSize + 600, audio.count)
-        } else {
-            validSamples = audio.count
-        }
-
-        var samples = MLArrayHelpers.extractFloats(from: audio, maxCount: validSamples)
+        guard case .speech(var samples, let durations) = try openedPipeline().predict(tokens: tokenIds, style: styleVector, speed: speed) else { return nil }
         var leadingTrim = 0
 
         // Drop audio generated for the leading BOS token (token id 0). The model
@@ -1203,7 +965,8 @@ public final class KokoroEngine: @unchecked Sendable {
                 let streamStart = CFAbsoluteTimeGetCurrent()
                 var audioProduced: TimeInterval = 0
 
-                for tokenIds in mergedIds {
+                var pending = mergedIds[...]
+                while let tokenIds = pending.popFirst() {
                     if Thread.current.isCancelled { break }
 
                     if paceToRealtime {
@@ -1231,8 +994,10 @@ public final class KokoroEngine: @unchecked Sendable {
                         do {
                             let styleVector = try styleVectorFor(tokenIds.count - 2)
 
-                            var (samples, _, _) = try synthesizeChunk(
+                            guard let chunk = try synthesizeChunk(
                                 tokenIds: tokenIds, styleVector: styleVector, speed: speed)
+                            else { pending = Self.halves(of: tokenIds) + pending; return }
+                            var (samples, _, _) = chunk
                             Self.applyFades(&samples)
                             Self.applyFiltering(&samples)
                             let gain = streamGain ?? Self.computeStreamGain(from: samples)

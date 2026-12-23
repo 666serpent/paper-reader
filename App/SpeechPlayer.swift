@@ -25,8 +25,10 @@ struct RenderedSpeech: @unchecked Sendable {
 
 actor SpeechWorker {
     private var engine: KokoroEngine?
-    private var british = false
     private var idleUnload: Task<Void, Never>?
+    /// Set in the background, where iOS 27 keeps the Neural Engine to itself,
+    /// and after it has turned a request down.
+    private var processorOnly = false
     private var computeUnits: MLComputeUnits {
         #if targetEnvironment(simulator)
         return .cpuOnly
@@ -40,7 +42,9 @@ actor SpeechWorker {
     private func scheduleIdleUnload() {
         idleUnload?.cancel()
         idleUnload = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            // Longer than the pause between two sentences, so that slow
+            // narration does not reopen the models for each of them.
+            do { try await Task.sleep(for: .seconds(180)) } catch { return }
             await self?.releaseIfStillIdle()
         }
     }
@@ -53,6 +57,12 @@ actor SpeechWorker {
     func releaseModels() {
         idleUnload?.cancel(); idleUnload = nil
         engine = nil
+    }
+    func setBackground(_ background: Bool) {
+        processorOnly = false
+        #if os(iOS)
+        if #available(iOS 27, *) { processorOnly = background }
+        #endif
     }
     let directory: URL
     let cache: URL
@@ -71,14 +81,52 @@ actor SpeechWorker {
         diskCache = SpeechAudioCache(directory: cache)
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
     }
-    func render(text: String, voice: String) throws -> RenderedSpeech {
-        return try autoreleasepool { try renderPooled(text: text, voice: voice) }
+    /// - Parameter waiting: the listener has nothing to hear until this is done.
+    func render(text: String, voice: String, waiting: Bool = false) throws -> RenderedSpeech {
+        return try autoreleasepool { try renderPooled(text: text, voice: voice, waiting: waiting) }
     }
     func cacheKey(text: String, voice: String) -> String {
         // Speed is applied by the audio engine, so changing it reuses every buffer.
-        SHA256.hash(data: Data("aligned-v4-\(computeUnits.rawValue)|\(voice)|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data("aligned-v5-\(computeUnits.rawValue)|\(voice)|\(text)".utf8)).map { String(format: "%02x", $0) }.joined()
     }
-    private func renderPooled(text: String, voice: String) throws -> RenderedSpeech {
+    private func openEngine() throws -> KokoroEngine {
+        if let engine { return engine }
+        let opened = try KokoroEngine(modelDirectory: directory, computeUnits: computeUnits)
+        engine = opened
+        return opened
+    }
+    private func synthesize(_ text: String, voice: String, waiting: Bool) throws -> SynthesisResult {
+        let engine = try openEngine()
+        engine.use(processorOnly ? .cpuOnly : computeUnits)
+        do {
+            // The efficiency cores keep up easily unless they do all the work.
+            return try engine.synthesize(text: text, voice: voice, speed: 1, quality: waiting || processorOnly ? .userInitiated : .utility)
+        } catch {
+            guard !(error is KokoroError), !processorOnly, computeUnits != .cpuOnly else { throw error }
+            // For example, the app has just left the screen. Go on without the
+            // Neural Engine until the app comes back to the front.
+            try Task.checkCancellation()
+            processorOnly = true
+            return try synthesize(text, voice: voice, waiting: waiting)
+        }
+    }
+    private static let installedVersion = "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") ?? "")|\(ProcessInfo.processInfo.operatingSystemVersionString)"
+    var neuralEnginePrepared: Bool {
+        computeUnits == .cpuOnly || UserDefaults.standard.string(forKey: "neuralEnginePrepared") == Self.installedVersion
+    }
+    /// Lets iOS translate the models for this device's Neural Engine once per
+    /// installed version, so that the first Play does not wait for it.
+    func prepareNeuralEngine() async {
+        for step in 0..<KokoroEngine.openingSteps {
+            guard !processorOnly else { return }
+            do { try openEngine().openModels(step: step) } catch { return }
+            // Give a waiting sentence its turn.
+            await Task.yield()
+        }
+        UserDefaults.standard.set(Self.installedVersion, forKey: "neuralEnginePrepared")
+        scheduleIdleUnload()
+    }
+    private func renderPooled(text: String, voice: String, waiting: Bool) throws -> RenderedSpeech {
         try Task.checkCancellation()
         let key = cacheKey(text: text, voice: voice)
         if let entry = diskCache.entry(for: key) {
@@ -102,16 +150,10 @@ actor SpeechWorker {
         // cancels/restarts this timer; cached PCM needs no model instances.
         idleUnload?.cancel()
         defer { scheduleIdleUnload() }
-        let accent = voice.hasPrefix("b")
-        if engine == nil || accent != british {
-            engine = nil
-            engine = try KokoroEngine(modelDirectory: directory, computeUnits: computeUnits, british: accent)
-            british = accent
-        }
         #if DEBUG
         if PlaybackSmoke.enabled { print("PAPER_RENDER_START: voice=\(voice), characters=\(text.count), memoryMiB=\(PlaybackSmoke.memoryMiB())") }
         #endif
-        let result = try engine!.synthesize(text: text, voice: voice, speed: 1)
+        let result = try synthesize(text, voice: voice, waiting: waiting)
         #if DEBUG
         if PlaybackSmoke.enabled { print("PAPER_RENDER_END: seconds=\(result.duration), memoryMiB=\(PlaybackSmoke.memoryMiB())") }
         #endif
@@ -136,7 +178,11 @@ actor SpeechWorker {
             try diskCache.clear()
         }
         #endif
-        diskCache.trim()
+        // Sentences from the previous speech model are never read again.
+        if UserDefaults.standard.integer(forKey: "speechCacheVersion") != 5 {
+            try diskCache.clear()
+            UserDefaults.standard.set(5, forKey: "speechCacheVersion")
+        }
         // Opening the library needs no ML models. Load lazily on the first
         // uncached sentence; cached narration can play without loading them.
     }
@@ -158,7 +204,12 @@ struct ReadingSpeechSample {
 
 @MainActor final class SpeechPlayer: ObservableObject {
     @Published var bookID: UUID?
-    @Published var position = ReadingPosition()
+    var position: ReadingPosition {
+        get { place }
+        set { objectWillChange.send(); place = newValue }
+    }
+    /// Assigned directly when the change is not visible on the page.
+    private var place = ReadingPosition()
     @Published var playing = false
     @Published var generating = false
     @Published var previewing: String?
@@ -166,6 +217,12 @@ struct ReadingSpeechSample {
     @Published var sleepUntil: Date?
     @Published var cacheBytes: Int64 = 0
     @Published private(set) var ambiencePreviewing = false
+    /// The first launch of an installed version prepares the speech models.
+    @Published private(set) var settingUpSpeech = false
+    private var inBackground = false
+    private var audioSessionActive = false
+    /// Narration belongs to the visible app unless background listening is on.
+    private var suspended: Bool { inBackground && store?.backgroundListening != true }
     private var ambienceTask: Task<Void, Never>?
     private var ambiencePreviewTask: Task<Void, Never>?
     // Sampled by the native paragraph during playback. Publishing each word
@@ -189,10 +246,11 @@ struct ReadingSpeechSample {
     private var memoryObserver: NSObjectProtocol?
     private struct Prepared {
         let position: ReadingPosition
+        let segment: SpeechSegment
         let speech: RenderedSpeech
         let timedWords: [ReadingTimedWord]
-        init(position: ReadingPosition, speech: RenderedSpeech) {
-            self.position = position; self.speech = speech
+        init(position: ReadingPosition, segment: SpeechSegment, speech: RenderedSpeech) {
+            self.position = position; self.segment = segment; self.speech = speech
             timedWords = speech.words.map { ReadingTimedWord(range: $0.range, start: $0.start, end: $0.end) }
         }
     }
@@ -216,6 +274,7 @@ struct ReadingSpeechSample {
     private var calibrationSeconds: Double = 0
     private var countedFrame: Int64 = 0
     private var pendingListeningSeconds: Double = 0
+    private var pacesChanged = false
     private var paceSnapshots: [String: BookPaceSnapshot] = {
         guard let data = UserDefaults.standard.data(forKey: "bookPaceSnapshots") else { return [:] }
         return (try? JSONDecoder().decode([String: BookPaceSnapshot].self, from: data)) ?? [:]
@@ -244,7 +303,7 @@ struct ReadingSpeechSample {
                 #endif
                 // A hardware format change invalidates scheduled node buffers.
                 // Keep the place and prepare it again for an explicit resume.
-                self.stop(); self.renderCursor = self.validPosition(self.position); self.fillBuffer()
+                self.stop(preservingPlace: true); self.renderCursor = self.validPosition(self.position); self.fillBuffer()
             }
         }
         #if os(iOS)
@@ -274,6 +333,37 @@ struct ReadingSpeechSample {
             Task { @MainActor in self?.pause() }
         }
         #endif
+    }
+    func prepareNeuralEngine() async {
+        guard await !worker.neuralEnginePrepared, !settingUpSpeech else { return }
+        settingUpSpeech = true
+        await worker.prepareNeuralEngine()
+        settingUpSpeech = false
+    }
+    /// Without background listening, leaving the app or locking the screen ends
+    /// narration and returns the speech models' memory.
+    func setBackground(_ background: Bool) {
+        guard background != inBackground else { return }
+        let returning = suspended
+        inBackground = background
+        let leaving = suspended
+        if leaving {
+            // Like the sleep timer, keep the exact place and nothing else.
+            stop(preservingPlace: true)
+            #if os(iOS)
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            if audioSessionActive { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+            audioSessionActive = false
+            #endif
+        } else if returning {
+            renderCursor = validPosition(position)
+            updateNowPlaying(); fillBuffer()
+        }
+        Task {
+            await worker.setBackground(background)
+            if leaving { await worker.releaseModels() }
+            if !background { await prepareNeuralEngine() }
+        }
     }
     var book: Book? { bookID.flatMap { store?.book($0) } }
     var chapter: Chapter? {
@@ -310,19 +400,22 @@ struct ReadingSpeechSample {
         prepareMetrics()
         audio.rate = speed
         updateNowPlaying()
-        // Start preparing before the user presses Play.
+        // Prepare the opening sentences, so that Play begins at once.
         fillBuffer()
     }
     func toggle() { playing ? pause() : play() }
     private func activateAudio() throws {
         #if os(iOS)
         try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        // Fewer, longer render cycles. Nothing here needs a short latency.
+        try? AVAudioSession.sharedInstance().setPreferredIOBufferDuration(0.04)
         try AVAudioSession.sharedInstance().setActive(true)
+        audioSessionActive = true
         #endif
     }
     func play() {
         ambiencePreviewing = false; ambiencePreviewTask?.cancel()
-        guard !playing, let current = book else { return }
+        guard !playing, !suspended, let current = book else { return }
         if previewing != nil { stop(); renderCursor = validPosition(position) }
         if current.finished {
             stop(); position = ReadingPosition(); renderCursor = validPosition(position)
@@ -349,7 +442,7 @@ struct ReadingSpeechSample {
         playing = false; generating = false; audio.pause(); stopClock()
         savePosition(); updateNowPlaying()
         refreshReadingEstimate()
-        // A paused book keeps a modest reserve ready for its next Play.
+        // A paused book keeps a small reserve ready for its next Play.
         fillBuffer()
     }
     func stop(preservingPlace: Bool = false) {
@@ -397,15 +490,14 @@ struct ReadingSpeechSample {
     /// SwiftUI updates at the display's refresh rate.
     func readingSample(in blockID: UUID, lookAhead: TimeInterval = 0) -> ReadingSpeechSample? {
         let frame = audio.presentationSampleTime(after: lookAhead)
-        guard playing, nodeStarted, let item = scheduled.first(where: { frame >= $0.start && frame < $0.end }) else {
+        // The last sentence stays current until its completion arrives.
+        guard playing, nodeStarted, let item = scheduled.first(where: { frame < $0.end }) ?? scheduled.last else {
             guard activeBlockID == blockID, let character = activeCharacterPosition else { return nil }
             return ReadingSpeechSample(character: character, word: activeWordRange)
         }
-        let all = segments(in: item.item.position.chapter)
-        guard all.indices.contains(item.item.position.segment) else { return nil }
-        let segment = all[item.item.position.segment]
+        let segment = item.item.segment
         guard segment.blockID == blockID else { return nil }
-        let seconds = Double(max(0, frame - item.start)) / 24_000
+        let seconds = Double(min(item.end, max(item.start, frame)) - item.start) / 24_000
         guard let word = item.item.speech.words.last(where: { $0.start <= seconds }) else {
             return ReadingSpeechSample(character: Double(segment.textRange.location + (item.item.speech.words.first?.location ?? 0)), word: nil)
         }
@@ -414,7 +506,7 @@ struct ReadingSpeechSample {
         return ReadingSpeechSample(character: Double(range.location) + Double(word.length) * progress, word: range,
                                    seconds: seconds, sourceOffset: segment.textRange.location, timedWords: item.item.timedWords)
     }
-    func saveReadingPlace() { tick(); savePosition() }
+    func saveReadingPlace() { tick(); savePosition(); savePaces() }
 
     func replayParagraph(previous: Bool = false) {
         guard playing, previewing == nil,
@@ -439,6 +531,7 @@ struct ReadingSpeechSample {
         let rate = min(5, max(0.5, (value * 10).rounded() / 10))
         store?.update(id) { $0.speed = rate }
         audio.rate = rate
+        if clock != nil { startClock() }
         refreshReadingEstimate(); fillBuffer(); updateNowPlaying()
     }
     private func prepareMetrics() {
@@ -486,26 +579,36 @@ struct ReadingSpeechSample {
                 if let data = try? JSONEncoder().encode(paceSnapshots) { UserDefaults.standard.set(data, forKey: "bookPaceSnapshots") }
             }
         }
-        if let data = try? JSONEncoder().encode(voicePaces) { UserDefaults.standard.set(data, forKey: "measuredVoicePaces") }
+        pacesChanged = true
         refreshReadingEstimate()
+    }
+    private func savePaces() {
+        guard pacesChanged, let data = try? JSONEncoder().encode(voicePaces) else { return }
+        pacesChanged = false
+        UserDefaults.standard.set(data, forKey: "measuredVoicePaces")
     }
     private var remainingSourceSeconds: Double {
         let scheduledFrames = max(0, nextFrame - lastSample)
         return Double(scheduledFrames) / 24_000 + prepared.reduce(0) { $0 + $1.speech.duration }
     }
     private func fillBuffer() {
-        guard producer == nil, previewing == nil, renderCursor != nil, let voice = book?.voiceID else { return }
+        guard producer == nil, previewing == nil, !suspended, renderCursor != nil, let voice = book?.voiceID else { return }
+        // Preparing several sentences in a row takes less energy than one at a
+        // time, so let the reserve run down by half first.
+        guard !nodeStarted || !playing || remainingSourceSeconds < playingReserve / 2 else { return }
         let token = session
         producer = Task {
-            defer { if session == token { producer = nil; refreshBufferCount() } }
+            defer { if session == token { producer = nil; refreshBufferCount(); savePaces() } }
             do {
                 while let cursor = renderCursor, session == token, !Task.isCancelled {
-                    let target = min(180.0, (playing ? 45.0 : 30.0) * Double(speed))
-                    if remainingSourceSeconds >= target || prepared.count + scheduled.count >= 48 { break }
+                    // While paused, keep only what Play needs to begin at once.
+                    let target = playing ? playingReserve : startingSeconds
+                    let ready = prepared.count + scheduled.count
+                    if ready >= 48 || remainingSourceSeconds >= target && (playing || ready >= Self.startingSentences) { break }
                     let all = segments(in: cursor.chapter)
                     guard all.indices.contains(cursor.segment) else { renderCursor = successor(cursor); continue }
                     let segment = all[cursor.segment]
-                    let full = try await worker.render(text: segment.text, voice: voice)
+                    let full = try await worker.render(text: segment.text, voice: voice, waiting: playing && !nodeStarted)
                     guard session == token, !Task.isCancelled else { return }
                     recordDuration(full, at: cursor, voice: voice)
                     var speech = full
@@ -517,7 +620,7 @@ struct ReadingSpeechSample {
                                 // If alignment is unavailable, speak the exact
                                 // text suffix rather than guessing an audio cut.
                                 let suffix = (segment.text as NSString).substring(from: character)
-                                let tail = try await worker.render(text: suffix, voice: voice)
+                                let tail = try await worker.render(text: suffix, voice: voice, waiting: playing)
                                 guard session == token, !Task.isCancelled else { return }
                                 let offset = full.duration * Double(character) / Double(max(1, (segment.text as NSString).length))
                                 speech = RenderedSpeech(buffer: tail.buffer, words: tail.words.map { WordTiming(location: $0.location + character, length: $0.length, start: $0.start, end: $0.end) }, sourceOffset: offset)
@@ -527,7 +630,7 @@ struct ReadingSpeechSample {
                         }
                         pendingStartCharacter = nil; pendingSourceOffset = speech.sourceOffset
                     }
-                    prepared.append(Prepared(position: cursor, speech: speech))
+                    prepared.append(Prepared(position: cursor, segment: segment, speech: speech))
                     // Resolve a saved intra-sentence place once its alignment
                     // is ready, including before the first Play after launch.
                     if cursor == position, activeCharacterPosition == nil {
@@ -544,12 +647,15 @@ struct ReadingSpeechSample {
             }
         }
     }
+    private var playingReserve: Double { min(180, 45 * Double(speed)) }
+    private static let startingSentences = 3
+    private var startingSeconds: Double { min(30, 6 * Double(speed)) }
     private func tryBeginPlayback() {
         guard playing, !nodeStarted, !prepared.isEmpty else { return }
         let seconds = prepared.reduce(0) { $0 + $1.speech.duration }
         // A multi-sentence reserve absorbs inference variability. Short books
         // and the end of a chapter/book can start with everything available.
-        guard renderCursor == nil || prepared.count >= 48 || (prepared.count >= 3 && seconds >= min(30, 6 * Double(speed))) else { return }
+        guard renderCursor == nil || prepared.count >= 48 || (prepared.count >= Self.startingSentences && seconds >= startingSeconds) else { return }
         nodeStarted = true
         schedulePrepared()
         do { try audio.play(); generating = false; startClock(); updateNowPlaying() }
@@ -569,8 +675,13 @@ struct ReadingSpeechSample {
     private func completed(_ end: Int64, session token: UUID) {
         guard token == session, previewing == nil else { return }
         countListening(through: end)
+        let finished = scheduled.last { $0.end <= end }?.item
         scheduled.removeAll { $0.end <= end }
         lastSample = max(lastSample, end)
+        if scheduled.isEmpty, let finished, let word = finished.speech.words.last {
+            // Nothing follows yet. Leave the page at the last spoken word.
+            activeCharacterPosition = Double(finished.segment.textRange.location + word.location)
+        }
         if let first = scheduled.first {
             changePosition(first.item.position)
         } else if renderCursor == nil && prepared.isEmpty {
@@ -589,16 +700,24 @@ struct ReadingSpeechSample {
     }
     private func changePosition(_ value: ReadingPosition) {
         guard position != value else { return }
-        position = value; activeWordRange = nil; activeCharacterPosition = nil; pendingSourceOffset = 0; savePosition(); updateNowPlaying()
+        let paragraph = activeBlockID, chapter = position.chapter
+        // The page being narrated shows paragraphs and a moving line. Rebuild
+        // it for the next paragraph, not for every sentence.
+        if playing, value.chapter == chapter, segments.indices.contains(value.segment), segments[value.segment].blockID == paragraph { place = value }
+        else { position = value }
+        activeWordRange = nil; activeCharacterPosition = nil; pendingSourceOffset = 0; savePosition(narrating: playing); updateNowPlaying()
         refreshReadingEstimate()
     }
+    /// The page follows the audio on its display link, so this clock only has
+    /// to notice when the next sentence begins.
     private func startClock() {
-        stopClock()
-        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+        stopClock(); tick()
+        let current = scheduled.first { lastSample < $0.end }
+        let left = current.map { Double($0.end - lastSample) / 24_000 / Double(max(0.5, speed)) } ?? 1
+        let timer = Timer(timeInterval: min(5, max(0.03, left)), repeats: false) { [weak self] _ in
+            Task { @MainActor in guard let self, self.playing, self.nodeStarted else { return }; self.startClock() }
         }
         RunLoop.main.add(timer, forMode: .common); clock = timer
-        tick()
     }
     private func stopClock() { clock?.invalidate(); clock = nil }
     private func tick() {
@@ -609,8 +728,7 @@ struct ReadingSpeechSample {
             changePosition(item.item.position)
             let seconds = Double(lastSample - item.start) / 24_000
             let word = item.item.speech.words.last { $0.start <= seconds }
-            let segment = segments(in: item.item.position.chapter)[item.item.position.segment]
-            let range = word.map { NSRange(location: segment.textRange.location + $0.location, length: $0.length) }
+            let range = word.map { NSRange(location: item.item.segment.textRange.location + $0.location, length: $0.length) }
             if activeWordRange != range {
                 activeWordRange = range
                 activeCharacterPosition = range.map { Double($0.location) }
@@ -638,14 +756,13 @@ struct ReadingSpeechSample {
         self.error = "Speech couldn’t be prepared: \(value.localizedDescription)"
         stop()
     }
-    private func savePosition() {
+    private func savePosition(narrating: Bool = false) {
         guard let id = bookID, previewing == nil else { return }
-        let pos = position; let offset = elapsedSourceSeconds
-        store?.update(id) { $0.position = pos; $0.resumeSourceSeconds = offset }
+        store?.savePlace(SavedReadingPlace(bookID: id, position: position, resumeSourceSeconds: elapsedSourceSeconds), narrating: narrating)
     }
     private func updateNowPlaying() {
         #if os(iOS)
-        guard let book else { return }
+        guard let book, !suspended else { return }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: book.title,
             MPMediaItemPropertyArtist: book.author,
@@ -662,7 +779,7 @@ struct ReadingSpeechSample {
         previewTask = Task { [self] in
             do {
                 try activateAudio()
-                let speech = try await worker.render(text: "Some books ask to be read. Others ask to be heard. Find a voice that feels like home.", voice: voice.id)
+                let speech = try await worker.render(text: "Some books ask to be read. Others ask to be heard. Find a voice that feels like home.", voice: voice.id, waiting: true)
                 guard session == token, !Task.isCancelled else { return }
                 audio.rate = 1
                 audio.schedule(speech.buffer, at: 0) { [weak self] in
