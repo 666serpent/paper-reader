@@ -1,5 +1,18 @@
 # Release notes
 
+## 0.8.0 (19) — 2026-12-23
+
+- Speech now runs on the Neural Engine, with a version of Kokoro-82M built for it. The voices sound as before. On an M1 Mac narration needs about a quarter of the former energy at 1× and less than a third at 2.5×, and a cold Play starts in 2 seconds instead of 6 to 7. The iPhone has not been measured yet. Method and details are in [Docs/ENERGY-0.8.0.md](Docs/ENERGY-0.8.0.md).
+- Added Listening → Background listening, off by default. Locking the phone or leaving Paper now stops narration at the exact place and frees the speech models, and the screen stays on while Paper reads. Turn the setting on to keep listening with the screen off.
+- 60 Hz is now the default refresh rate for anyone who has not chosen one. 120 Hz stays available in Focus & gestures.
+- Prepare speech in bursts on the efficiency cores, stop the audio hardware on pause, and update the page once per paragraph instead of once per sentence.
+- Save the reading place in a small file during narration instead of rewriting the whole library after every sentence. Store cached speech with 16 bits, so twice as much fits.
+- Fixed a data loss: a library file that could not be read was overwritten by the next save. It is now kept under another name.
+- Removed the eight British voices at the owner's request; 20 American voices remain. Books that used one continue with Bella from the start of the current sentence.
+- The first launch of this version prepares the voices for the device once and deletes audio cached by older versions.
+- Building needs new model files: run `python3 Tools/setup-models.py` again. The app grows by about 79 MB. The StillReader scheme and `Tools/build-iphone.sh` now build Release, because Debug code needs several times the energy during playback.
+- Tested on the Mac only. The Xcode build, installation and battery measurements on the iPhone are pending.
+
 ## 0.7.0 (18) — 2026-12-22
 
 - Added Settings → Activity → Usage with Today, 7 days and 30 days views. Menus, the open page and visible narration each count separately. Locking or leaving Paper stops screen-time tracking.

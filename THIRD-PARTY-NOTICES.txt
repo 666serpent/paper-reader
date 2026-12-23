@@ -4,18 +4,29 @@ Kokoro-82M model by hexgrad
 https://huggingface.co/hexgrad/Kokoro-82M
 Apache License 2.0. Full license: Packages/ReadingKit/Vendor/KokoroWeights-LICENSE.
 
-Core ML conversion and Swift Kokoro engine by Jud
+Core ML models for the Neural Engine and KokoroPipeline by Matt Mireles
+https://github.com/mattmireles/kokoro-coreml
+Source commit: a95785c274eb0de623166ce17edf7481b1637134
+Models: https://huggingface.co/mattmireles/kokoro-coreml
+Revision: 0c1d78b47d19f39be6bc0cf0d07316822ae879d4
+Apache License 2.0. Full license: Packages/ReadingKit/Vendor/KokoroPipeline/LICENSE.
+Local modifications: kept only the stages that run without the GPU; joined the
+3, 7 and 10 second packages, which hold the same weights, into one model per
+stage; rewrote the harmonic source and the waveform reconstruction to use less
+energy; models open when first needed.
+
+Swift Kokoro engine and voice packs by Jud
 https://github.com/Jud/kokoro-coreml
 Source commit: 3853a83381d2fc62fa01b33fc86ce1c79f284082
-Model release: models-2026-03-23, kokoro-models.tar.gz
+Voice release: models-2026-03-23, kokoro-models.tar.gz
 https://github.com/Jud/kokoro-coreml/releases/tag/models-2026-03-23
 Apache License 2.0. Full license: Packages/ReadingKit/Vendor/Kokoro-LICENSE.
-Local modifications: removed runtime model downloader; added British phonemizer
-selection, a dedicated synthesis thread, model-derived word timing and a 96-token
-iOS prediction limit; matched model-loader priority to synthesis; added configurable CPU/Neural Engine
-execution with CPU fallback; rejected boundary-only token inputs before Core ML;
-added prediction signposts and autorelease scopes.
-Only 28 English voice packs shipped.
+Local modifications: removed runtime model downloader and the original two-part
+model; added British phonemizer selection, a dedicated synthesis thread with a
+priority for each request, model-derived word timing and splitting of long
+sentences; rejected boundary-only token inputs before Core ML; added prediction
+signposts and autorelease scopes.
+Only 20 American English voice packs shipped.
 
 English phonemizer derived from MisakiSwift by mlalma
 Apache License 2.0. Original source notices retained in Packages/ReadingKit/Vendor/KokoroCoreML/G2P.

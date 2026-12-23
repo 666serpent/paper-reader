@@ -133,9 +133,11 @@ import UIKit
     /// Anticipated device assignments, not a claim that every prediction uses
     /// the Neural Engine. A low-overhead alternative to a large Core ML trace.
     private static func inspectComputePlan(directory: URL) async {
-        for name in ["kokoro_frontend", "kokoro_backend"] {
+        for name in ["kokoro_duration_front", "kokoro_duration_back", "kokoro_pitch_front", "kokoro_pitch_back", "kokoro_decoder", "kokoro_generator"] {
             do {
                 let configuration = MLModelConfiguration(); configuration.computeUnits = .cpuAndNeuralEngine
+                // The other models hold one function for each length of speech.
+                if !name.contains("duration") { configuration.functionName = "bucket_7s" }
                 let plan = try await MLComputePlan.load(contentsOf: directory.appendingPathComponent(name + ".mlmodelc"), configuration: configuration)
                 var preferred: [String: Int] = [:], neuralSupported = 0
                 func count(_ usage: MLComputePlan.DeviceUsage?) {

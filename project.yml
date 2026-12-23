@@ -14,8 +14,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.7.0"
-    CURRENT_PROJECT_VERSION: "18"
+    MARKETING_VERSION: "0.8.0"
+    CURRENT_PROJECT_VERSION: "19"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: "$(STILL_TEAM_ID)"
 targets:
@@ -99,7 +99,8 @@ schemes:
       targets:
         StillReader: all
     run:
-      config: Debug
+      # Debug code needs about seven times the CPU energy during playback.
+      config: Release
     archive:
       config: Release
   PlaybackSmoke:

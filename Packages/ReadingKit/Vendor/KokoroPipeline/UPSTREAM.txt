@@ -1,0 +1,25 @@
+KokoroPipeline from kokoro-coreml by Matt Mireles
+https://github.com/mattmireles/kokoro-coreml
+Commit: a95785c274eb0de623166ce17edf7481b1637134 (swift/Sources/KokoroPipeline)
+Models: https://huggingface.co/mattmireles/kokoro-coreml
+Revision: 0c1d78b47d19f39be6bc0cf0d07316822ae879d4
+Apache License 2.0. Full license: LICENSE in this directory.
+
+Modified for Paper. Only the all-Neural-Engine path is kept: split duration,
+split F0, decoder-pre and the row-folded generator. The GPU, hybrid, flexible, benchmark
+and private-API paths are removed. Tools/setup-models.py joins the published
+3, 7 and 10 second packages, whose weights are identical, into one package per
+stage with one function per length.
+- KokoroPipeline.swift condenses KokoroPipeline, KokoroSynthesisExecutor,
+  SplitDuration, BucketSelector and MLMultiArrayHelpers. Models are precompiled,
+  loaded on first use and their input buffers are reused.
+- HarmonicSource.swift evaluates the nine harmonics from one sine/cosine pair,
+  merges their independent noise into one stream with the same variance, reuses
+  that stream, and covers only the audible frames instead of the whole model
+  length.
+- FoldedGenerator.swift writes half-precision inputs directly and rebuilds the
+  waveform block by block on the calling thread. Its inverse transform counts
+  the middle frequency bins once instead of twice (middleBins), which keeps the
+  sound of the speech model that Paper used before.
+- Work stays on the caller's thread and quality of service. Upstream spreads it
+  over performance cores for latency.

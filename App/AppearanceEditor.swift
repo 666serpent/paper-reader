@@ -21,6 +21,9 @@ struct ReadingSettingsSections: View {
                 NavigationLink { SleepTimerSettingsView() } label: { SettingsRow("Sleep timer", symbol: "moon") }
             }
             NavigationLink { SoundscapeSettingsView() } label: { SettingsRow("Background sound", symbol: "waveform.path", detail: store.soundscape.title) }
+            Toggle(isOn: $store.backgroundListening) {
+                SettingsRow("Background listening", symbol: "headphones", detail: "Keep playing when the screen locks or you leave Paper")
+            }
         }
     }
 }
@@ -154,9 +157,12 @@ struct FocusSettingsView: View {
                 Picker("Reading refresh rate", selection: $store.readingRefreshRate) {
                     ForEach(ReadingRefreshRate.allCases) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented)
-                Toggle("Keep screen awake while listening", isOn: $store.keepAwake)
+                Toggle("Keep screen awake while listening", isOn: store.backgroundListening ? $store.keepAwake : .constant(true))
+                    .disabled(!store.backgroundListening)
             } header: { Text("Screen") } footer: {
-                Text("Choose 60 Hz to save power or 120 Hz for smoother scrolling on ProMotion displays. iOS controls the actual rate. Normal Auto-Lock resumes when you pause, open a menu or reach the end of the sleep timer.")
+                Text("Choose 60 Hz to save power or 120 Hz for smoother scrolling on ProMotion displays. iOS controls the actual rate. "
+                     + (store.backgroundListening ? "" : "Without background listening the screen stays on while Paper reads to you. ")
+                     + "Normal Auto-Lock resumes when you pause, open a menu or reach the end of the sleep timer.")
             }
             Section("Reading gestures") {
                 SettingsRow("Tap while listening", symbol: "hand.tap", detail: "Pause")

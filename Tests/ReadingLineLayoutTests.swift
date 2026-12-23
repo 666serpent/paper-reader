@@ -19,6 +19,16 @@ final class ReadingLineLayoutTests: XCTestCase {
             XCTAssertFalse(state.followsPlayback)
         }
     }
+    func testScreenStaysOnWhenNarrationWouldEndWithIt() {
+        func awake(playing: Bool, background: Bool) -> Bool {
+            ReadingScreenPolicy(keepAwake: false, backgroundListening: background, readerVisible: true, sceneActive: true,
+                                playing: playing, preparing: false, menuPresented: false).staysAwake
+        }
+        XCTAssertTrue(awake(playing: true, background: false))
+        XCTAssertFalse(awake(playing: false, background: false))
+        XCTAssertFalse(awake(playing: true, background: true))
+    }
+
     func testReadingPlaceVisibilityAccountsForPlayerAndReturnDestination() {
         XCTAssertEqual(ReadingViewport.returnDirection(lineMidY: -20, height: 700, bottomObstruction: 200), .up)
         XCTAssertEqual(ReadingViewport.returnDirection(lineMidY: 550, height: 700, bottomObstruction: 200), .down)

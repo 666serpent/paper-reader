@@ -1,11 +1,14 @@
-# Validation — 0.7.0 (18)
+# Validation — 0.8.0 (19)
 
-Checked on the Mac on 2026-12-22 with Xcode 27.2. The generic iPhone Debug build passed strict signature verification. The local IPA passed ZIP integrity, version, bundle identifier and all 38 model checksum checks. The last confirmed phone installation remains 0.6.0 (16).
+Checked on 2026-12-23 on an Apple M1 Mac with macOS 27.0.1 and the Command Line Tools for Swift 6.4. Xcode was not available: the project has not been built with it, nothing was signed, and no iPhone was used. Results, method and the remaining iPhone checks are in [ENERGY-0.8.0.md](ENERGY-0.8.0.md).
 
-- All 49 Swift package tests passed, including six usage tests. All 33 cases in the overlapping Xcode audio suite and 14 document and storage checks passed.
-- Controlled-clock tests covered menu and reader classification, duplicate notifications, open snapshots, pause and lock transitions, background audio exclusion, unplugged readings, thermal transitions, CPU deltas and maximum sampled footprint. Other cases included midnight, a 23-hour day, wall-clock changes, storage failures, reopening, version changes, clearing and 30-day pruning.
-- The log takes a sample when a mode or device state changes and when refreshed. During playback the existing listening-time save path also checks for a five-minute checkpoint. There is no separate sampling timer. Durations use a monotonic clock. CPU and battery changes spanning midnight are apportioned by elapsed time. An unexpected termination can lose the current open interval.
-- The phone still needs an installation and a few days of ordinary use. No real-world battery cost, long-session memory result, actual frame cadence or processor placement has been measured for this build.
+- **Tests.** All 57 test cases passed. XCTest comes only with Xcode, so they ran through a small replacement that provides the assertions they use. `ReaderChecks` and `ReaderSmoke` passed with the installed models.
+- **iOS code.** All app sources compiled against the iOS frameworks through Mac Catalyst. The library, reading and settings screens also ran there, muted: opening a book, listening, the word highlight, page following, pausing, and leaving and returning with background listening off behaved as described. The reader was shown in place of the library instead of covering it, because its full-screen cover fails under Catalyst on this Mac (`No ObservableObject of type SpeechPlayer found`). 0.7.0 fails there in the same way.
+- **Models.** All 42 downloaded files matched their published SHA-256. The joined models returned bit-identical results to the separate packages for all twelve functions. The rewritten harmonic source matched upstream to 105 dB, and the generator to 158–161 dB at all three lengths, measured with the exact inverse transform (`FoldedGenerator.middleBins = 2`). Token durations and word timings matched the previous model except for single sentences that differ by one or two 25 ms frames.
+- **Sound.** Compared with 0.7.0 on the same text (19 sentences with Bella, 8 each with Nicole and Michael): every frequency band within 1.1 dB, mean loudness within 0.4 dB. This is a measurement, not a listening test.
+- **Setup.** `Tools/setup-models.py` was run from an empty target with the downloads in place, including one real download, and with `--verify` before and after.
+- **Pause on real hardware.** With silent buffers on the Mac's audio output, pausing stopped the engine, kept the sample position and resumed within 0.15 s, also after a speed change.
+- **Not checked.** Everything that needs a phone: battery, heat, memory limits, Auto-Lock, screen-off audio, the switch to the CPU in the background, interruptions, and the look and the savings of 60 Hz following on a 120 Hz display. Nobody has compared the voices by ear yet.
 
 ## iPhone memory history
 
@@ -16,9 +19,18 @@ These are physical iPhone 14 Pro observations. The tests used different workload
 | 0.4.1 (7) | Previously failing passage with Nicole at 2.5×, 500 ms process-footprint samples | 1,590 MiB highest periodic sample. A separate render-start sample reached 1,593 MiB. |
 | 0.5.5 (15) | 61-second Instruments Allocations recording | 738.98 MiB persistent heap and anonymous VM. This metric cannot be compared directly with process footprint. |
 | 0.6.0 (16) | Final generated-text playback with a speed change and both refresh preferences, 500 ms process-footprint samples | 1,016 MiB highest sample, about 594–606 MiB before stopping, 237 MiB immediately after stopping and unloading, then 49 MiB. |
-| 0.6.1 (17) and 0.7.0 (18) | Mac verification only | No iPhone RAM measurements yet. |
+| 0.6.1 (17), 0.7.0 (18) and 0.8.0 (19) | Mac verification only | No iPhone RAM measurements yet. |
 
 For a controlled comparison, replay the same passage, voice, speed and cache state on the same OS with the same sampling cadence and post-stop delay. The sparse daily samples in Usage can flag a trend but can miss short spikes. Keep them separate from the 500 ms harness and Instruments results. The full post-change Instruments analysis is still open.
+
+## 0.7.0 (18)
+
+Checked on the Mac on 2026-12-22 with Xcode 27.2. The generic iPhone Debug build passed strict signature verification. The local IPA passed ZIP integrity, version, bundle identifier and all 38 model checksum checks. The last confirmed phone installation remains 0.6.0 (16).
+
+- All 49 Swift package tests passed, including six usage tests. All 33 cases in the overlapping Xcode audio suite and 14 document and storage checks passed.
+- Controlled-clock tests covered menu and reader classification, duplicate notifications, open snapshots, pause and lock transitions, background audio exclusion, unplugged readings, thermal transitions, CPU deltas and maximum sampled footprint. Other cases included midnight, a 23-hour day, wall-clock changes, storage failures, reopening, version changes, clearing and 30-day pruning.
+- The log takes a sample when a mode or device state changes and when refreshed. During playback the existing listening-time save path also checks for a five-minute checkpoint. There is no separate sampling timer. Durations use a monotonic clock. CPU and battery changes spanning midnight are apportioned by elapsed time. An unexpected termination can lose the current open interval.
+- The phone still needs an installation and a few days of ordinary use. No real-world battery cost, long-session memory result, actual frame cadence or processor placement has been measured for this build.
 
 ## 0.6.1 (17)
 

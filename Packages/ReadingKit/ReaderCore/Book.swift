@@ -133,8 +133,9 @@ public struct Voice: Identifiable, Sendable {
     public let id: String
     public let name: String
     public let detail: String
-    public var british: Bool { id.hasPrefix("b") }
-    public var group: String { british ? "British English" : "American English" }
+    public static let standard = "af_bella"
+    /// The voice itself, or the standard one if Paper no longer includes it.
+    public static func available(_ id: String) -> String { all.contains { $0.id == id } ? id : standard }
     public static let all: [Voice] = [
         .init(id: "af_heart", name: "Heart", detail: "Expressive · female"),
         .init(id: "af_bella", name: "Bella", detail: "Clear, warm · female"),
@@ -155,14 +156,6 @@ public struct Voice: Identifiable, Sendable {
         .init(id: "am_liam", name: "Liam", detail: "Natural · male"),
         .init(id: "am_onyx", name: "Onyx", detail: "Rich · male"),
         .init(id: "am_puck", name: "Puck", detail: "Lively · male"),
-        .init(id: "am_santa", name: "Santa", detail: "Full · male"),
-        .init(id: "bf_alice", name: "Alice", detail: "Clear · female"),
-        .init(id: "bf_emma", name: "Emma", detail: "Gentle · female"),
-        .init(id: "bf_isabella", name: "Isabella", detail: "Expressive · female"),
-        .init(id: "bf_lily", name: "Lily", detail: "Soft · female"),
-        .init(id: "bm_daniel", name: "Daniel", detail: "Measured · male"),
-        .init(id: "bm_fable", name: "Fable", detail: "Storytelling · male"),
-        .init(id: "bm_george", name: "George", detail: "Warm · male"),
-        .init(id: "bm_lewis", name: "Lewis", detail: "Natural · male")
+        .init(id: "am_santa", name: "Santa", detail: "Full · male")
     ]
 }

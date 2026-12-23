@@ -1,5 +1,9 @@
 # Next working session
 
+## Check 0.8.0 (19) on the iPhone
+
+The speech model, the preparation of speech, saving and the default refresh rate changed in this version without access to Xcode or a phone. Read [ENERGY-0.8.0.md](ENERGY-0.8.0.md) first, then work through its iPhone checklist. Compare the usage report with one from 0.7.0 (18) if there is one.
+
 ## Review normal use after 0.7.0 (18) is installed
 
 The 2026-12-22 Mac build is signed and packaged. The last confirmed phone installation is 0.6.0 (16). Install the new version over the existing app on request. The log begins with the update and has no historical data from older builds.

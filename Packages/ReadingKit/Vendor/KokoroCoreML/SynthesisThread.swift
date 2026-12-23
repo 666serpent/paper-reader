@@ -2,7 +2,8 @@ import Foundation
 
 /// Core ML's CPU decoder can use more stack than an iOS cooperative thread
 /// provides. Keep predictions on one reusable thread with an explicit 8 MB
-/// stack, including calls made by Swift actors and streaming producers.
+/// stack, including calls made by Swift actors and streaming producers. Each
+/// job chooses its quality of service, which Core ML's CPU work inherits.
 final class SynthesisThread: @unchecked Sendable {
     private let condition = NSCondition()
     private var jobs: [() -> Void] = []
@@ -24,7 +25,7 @@ final class SynthesisThread: @unchecked Sendable {
         thread.start()
     }
 
-    func run<Value>(_ operation: @escaping () throws -> Value) throws -> Value {
+    func run<Value>(quality: QualityOfService = .userInitiated, _ operation: @escaping () throws -> Value) throws -> Value {
         // Public synthesis calls also reach the per-chunk entry point.
         if Thread.current === thread { return try operation() }
 
@@ -32,6 +33,7 @@ final class SynthesisThread: @unchecked Sendable {
         var result: Result<Value, Error>?
         condition.lock()
         jobs.append {
+            pthread_set_qos_class_self_np(quality == .utility ? QOS_CLASS_UTILITY : QOS_CLASS_USER_INITIATED, 0)
             let value = Result { try operation() }
             completion.lock()
             result = value

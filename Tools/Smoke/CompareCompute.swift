@@ -25,7 +25,7 @@ func compareComputePolicies(models: URL) throws {
                         let start = ProcessInfo.processInfo.systemUptime
                         let result = try engine.synthesize(text: passage, voice: voice)
                         elapsed += ProcessInfo.processInfo.systemUptime - start
-                        precondition((3...96).contains(result.tokenCount) && !result.wordTimings.isEmpty)
+                        precondition((3...128).contains(result.tokenCount) && !result.wordTimings.isEmpty)
                         precondition(result.samples.allSatisfy(\.isFinite) && result.samples.contains { abs($0) > 0.001 })
                         audio += result.duration
                     }

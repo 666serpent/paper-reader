@@ -12,10 +12,11 @@ public struct ReadingScreenPolicy: Sendable {
 
     /// Only visible narration needs display callbacks. Allowing Auto-Lock
     /// should never disable scrolling while the user is still reading.
-    public init(keepAwake: Bool, readerVisible: Bool, sceneActive: Bool,
+    /// Without background listening a locked screen would end the narration.
+    public init(keepAwake: Bool, backgroundListening: Bool = true, readerVisible: Bool, sceneActive: Bool,
                 playing: Bool, preparing: Bool, menuPresented: Bool) {
         followsPlayback = readerVisible && sceneActive && playing && !preparing && !menuPresented
-        staysAwake = keepAwake && followsPlayback
+        staysAwake = (keepAwake || !backgroundListening) && followsPlayback
     }
 }
 

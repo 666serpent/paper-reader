@@ -22,6 +22,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                     #if DEBUG
                     await PlaybackSmoke.run(store: store, player: player)
                     #endif
+                    await player.prepareNeuralEngine()
                 }
                 .onOpenURL { url in Task { await store.importFile(url) } }
                 .onChange(of: scenePhase, initial: true) { previous, phase in
@@ -29,6 +30,8 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                     if previous == .active, phase != .active {
                         player.saveReadingPlace(); player.flushListening(); store.flush()
                     }
+                    // Inactive also means Control Center or a call banner.
+                    if phase != .inactive { player.setBackground(phase == .background) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
                     .receive(on: RunLoop.main)) { _ in store.usage.deviceStateChanged() }

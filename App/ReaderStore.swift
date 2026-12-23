@@ -3,6 +3,7 @@ import ReaderCore
 
 actor LibraryWriter {
     func save(_ books: [Book], to repository: LibraryRepository) throws { try repository.save(books) }
+    func save(_ place: SavedReadingPlace, to repository: LibraryRepository) throws { try repository.save(place) }
 }
 
 @MainActor final class ReaderStore: ObservableObject {
@@ -26,7 +27,7 @@ actor LibraryWriter {
         didSet { UserDefaults.standard.set(bottomTapAction.rawValue, forKey: "bottomReadingTap") }
     }
     @Published var selectedBook: UUID?
-    @Published var readingRefreshRate = ReadingRefreshRate(rawValue: UserDefaults.standard.integer(forKey: "readingRefreshRate")) ?? .proMotion {
+    @Published var readingRefreshRate = ReadingRefreshRate(rawValue: UserDefaults.standard.integer(forKey: "readingRefreshRate")) ?? .standard {
         didSet {
             #if DEBUG
             if PlaybackSmoke.enabled { return }
@@ -53,7 +54,8 @@ actor LibraryWriter {
         return (try? JSONDecoder().decode([ReaderTheme].self, from: data)) ?? []
     }() { didSet { if let data = try? JSONEncoder().encode(customThemes) { UserDefaults.standard.set(data, forKey: "customReaderThemes") } } }
     @Published var importedFonts: [String] = []
-    @Published var listeningSeconds = UserDefaults.standard.double(forKey: "totalListeningSeconds")
+    // Counted every few seconds of narration, when nothing on screen shows it.
+    private(set) var listeningSeconds = UserDefaults.standard.double(forKey: "totalListeningSeconds")
     var fontSize: Double { get { appearance.fontSize } set { appearance.fontSize = newValue } }
     var serif: Bool { get { appearance.fontName == "System Serif" } set { appearance.fontName = newValue ? "System Serif" : "System Sans" } }
     var theme: String { get { appearance.themeID } set { appearance.themeID = newValue } }
@@ -74,6 +76,15 @@ actor LibraryWriter {
             if PlaybackSmoke.enabled { return }
             #endif
             UserDefaults.standard.set(keepAwake, forKey: "keepAwake")
+        }
+    }
+    /// Off by default: narration follows the page and pauses with the screen.
+    @Published var backgroundListening = UserDefaults.standard.bool(forKey: "backgroundListening") {
+        didSet {
+            #if DEBUG
+            if PlaybackSmoke.enabled { return }
+            #endif
+            UserDefaults.standard.set(backgroundListening, forKey: "backgroundListening")
         }
     }
     @AppStorage("favoriteVoices") var favoriteVoices = "af_bella,af_heart"
@@ -101,6 +112,10 @@ actor LibraryWriter {
     let usage: UsageLog
     private let writer = LibraryWriter()
     private var saveTask: Task<Void, Never>?
+    private var livePlace: SavedReadingPlace?
+    private var placeTask: Task<Void, Never>?
+    // Never replace a library that is still on disk but could not be read.
+    private var canSave = true
 
     init(libraryDirectory: URL? = nil) {
         importedFonts = ReaderFonts.shared.load()
@@ -115,8 +130,12 @@ actor LibraryWriter {
         #endif
         usage = UsageLog(file: logUsage ? support.appendingPathComponent("StillReader/Usage/usage-v1.json") : nil)
         repository = try! LibraryRepository(directory: libraryDirectory ?? location)
+        defaultVoice = Voice.available(defaultVoice)
         var loaded = true
-        do { books = try repository.load() } catch { loaded = false; self.error = "Your library couldn’t be loaded: \(error.localizedDescription)" }
+        do { books = try repository.load() } catch {
+            loaded = false; canSave = repository.isEmpty
+            self.error = "Your library couldn’t be loaded: \(error.localizedDescription)" + (canSave ? " The original file was kept in Paper’s data." : "")
+        }
         if loaded && books.isEmpty && !UserDefaults.standard.bool(forKey: "installedWelcome") {
             books = [Self.welcome]
             do { try repository.save(books); UserDefaults.standard.set(true, forKey: "installedWelcome") } catch { self.error = error.localizedDescription }
@@ -150,8 +169,29 @@ actor LibraryWriter {
         guard let index = books.firstIndex(where: { $0.id == id }) else { return }
         change(&books[index]); persist()
     }
+    /// While narration runs, only a small file records the place. The library,
+    /// with the text of every book, is saved when listening pauses.
+    func savePlace(_ place: SavedReadingPlace, narrating: Bool) {
+        livePlace = place
+        guard narrating else { mergePlace(); persist(); return }
+        guard placeTask == nil, canSave else { return }
+        placeTask = Task {
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            placeTask = nil
+            if let livePlace { try? await writer.save(livePlace, to: repository) }
+        }
+    }
+    private func mergePlace() {
+        placeTask?.cancel(); placeTask = nil
+        guard let place = livePlace else { return }
+        livePlace = nil
+        guard let index = books.firstIndex(where: { $0.id == place.bookID }) else { return }
+        books[index].position = place.position; books[index].resumeSourceSeconds = place.resumeSourceSeconds
+    }
     func persist() {
         saveTask?.cancel()
+        guard canSave else { return }
+        mergePlace()
         let snapshot = books
         saveTask = Task {
             do {
@@ -163,6 +203,8 @@ actor LibraryWriter {
     }
     func flush() {
         saveTask?.cancel()
+        guard canSave else { return }
+        mergePlace()
         do { try repository.save(books) } catch { self.error = error.localizedDescription }
     }
     func open(_ id: UUID) {
@@ -185,6 +227,8 @@ actor LibraryWriter {
         } catch { self.error = error.localizedDescription }
     }
     func delete(_ id: UUID) {
+        guard canSave else { return }
+        mergePlace()
         let previous = books
         books.removeAll { $0.id == id }
         do { saveTask?.cancel(); try repository.save(books); try repository.removeAssets(id) }
@@ -202,7 +246,7 @@ actor LibraryWriter {
                 ReadingBlock(kind: .heading, text: "A quieter kind of reading"),
                 ReadingBlock(text: "Some books ask to be read. Others ask to be heard. Paper gives you room for both."),
                 ReadingBlock(text: "Tap play to hear Bella, one of the Kokoro voices included with your library. Every sentence is generated here on your device. Your books stay with you, even in airplane mode."),
-                ReadingBlock(text: "Tap the page while listening to pause. Play resumes your saved place, or tap a word while paused to start reading there. Swipe right from the left half to replay the current paragraph; two quick swipes go to the previous one. You can change the pace or choose another voice. Close the screen and keep listening. Your place will be waiting when you return."),
+                ReadingBlock(text: "Tap the page while listening to pause. Play resumes your saved place, or tap a word while paused to start reading there. Swipe right from the left half to replay the current paragraph; two quick swipes go to the previous one. You can change the pace or choose another voice. Lock the screen or leave Paper and the story pauses, or turn on background listening in Settings to keep going. Your place will be waiting when you return."),
                 ReadingBlock(text: "Add an EPUB, PDF, or text file from the plus button in your library. You can also paste your own text. Illustrations in EPUB books stay alongside their paragraphs."),
                 ReadingBlock(text: "There is no account to create and no subscription to unlock. Just a book, a voice, and a little time.")
             ]),

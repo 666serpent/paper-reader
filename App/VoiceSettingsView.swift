@@ -14,35 +14,33 @@ struct VoiceList: View {
         List {
             Section {
                 Toggle("Favorites only", isOn: $favoritesOnly)
-            } footer: { Text("28 Kokoro voices, included and available offline. Tap a voice to select it; tap play to listen to a sample.") }
-            ForEach(["American English", "British English"], id: \.self) { group in
-                Section(group) {
-                    ForEach(voices.filter { $0.group == group }) { voice in
-                        HStack(spacing: 12) {
-                            Button {
-                                if let id = forBook { store.update(id) { $0.voiceID = voice.id }; player.settingsChanged() }
-                                else { store.defaultVoice = voice.id }
-                            } label: {
-                                HStack(spacing: 12) {
-                                    ZStack {
-                                        Circle().fill(.quaternary).frame(width: 44, height: 44)
-                                        Image(systemName: selected == voice.id ? "checkmark" : "waveform").font(.subheadline.weight(.medium))
-                                    }
-                                    VStack(alignment: .leading, spacing: 4) { Text(voice.name).font(.body.weight(.medium)); Text(voice.detail).font(.caption).foregroundStyle(.secondary) }
-                                    Spacer(minLength: 0)
-                                }.contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            Button { player.previewing == voice.id ? player.stop() : player.preview(voice) } label: {
+            } footer: { Text("20 Kokoro voices, included and available offline. Tap a voice to select it; tap play to listen to a sample.") }
+            Section("American English") {
+                ForEach(voices) { voice in
+                    HStack(spacing: 12) {
+                        Button {
+                            if let id = forBook { store.update(id) { $0.voiceID = voice.id }; player.settingsChanged() }
+                            else { store.defaultVoice = voice.id }
+                        } label: {
+                            HStack(spacing: 12) {
                                 ZStack {
-                                    Image(systemName: player.previewing == voice.id ? "stop.fill" : "play.fill").opacity(player.previewing == voice.id && player.generating ? 0 : 1)
-                                    if player.previewing == voice.id && player.generating { ProgressView().allowsHitTesting(false) }
-                                }.frame(width: 44, height: 48).contentShape(Rectangle())
-                            }.buttonStyle(.borderless).accessibilityLabel("Preview \(voice.name)")
-                            Button { store.toggleFavorite(voice.id) } label: {
-                                Image(systemName: store.favoriteVoices.split(separator: ",").contains(Substring(voice.id)) ? "heart.fill" : "heart").frame(width: 44, height: 48).contentShape(Rectangle())
-                            }.buttonStyle(.borderless).accessibilityLabel("Favorite \(voice.name)")
-                        }.padding(.vertical, 4)
-                    }
+                                    Circle().fill(.quaternary).frame(width: 44, height: 44)
+                                    Image(systemName: selected == voice.id ? "checkmark" : "waveform").font(.subheadline.weight(.medium))
+                                }
+                                VStack(alignment: .leading, spacing: 4) { Text(voice.name).font(.body.weight(.medium)); Text(voice.detail).font(.caption).foregroundStyle(.secondary) }
+                                Spacer(minLength: 0)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Button { player.previewing == voice.id ? player.stop() : player.preview(voice) } label: {
+                            ZStack {
+                                Image(systemName: player.previewing == voice.id ? "stop.fill" : "play.fill").opacity(player.previewing == voice.id && player.generating ? 0 : 1)
+                                if player.previewing == voice.id && player.generating { ProgressView().allowsHitTesting(false) }
+                            }.frame(width: 44, height: 48).contentShape(Rectangle())
+                        }.buttonStyle(.borderless).accessibilityLabel("Preview \(voice.name)")
+                        Button { store.toggleFavorite(voice.id) } label: {
+                            Image(systemName: store.favoriteVoices.split(separator: ",").contains(Substring(voice.id)) ? "heart.fill" : "heart").frame(width: 44, height: 48).contentShape(Rectangle())
+                        }.buttonStyle(.borderless).accessibilityLabel("Favorite \(voice.name)")
+                    }.padding(.vertical, 4)
                 }
             }
         }
