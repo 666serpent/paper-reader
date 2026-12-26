@@ -11,6 +11,9 @@ struct ReadingSettingsSections: View {
             NavigationLink { TypographySettingsView() } label: { SettingsRow("Text & layout", symbol: "textformat.size", detail: "Font, size, spacing") }
             NavigationLink { PageAppearanceSettingsView() } label: { SettingsRow("Appearance", symbol: "circle.lefthalf.filled", detail: "Page theme and spoken word") }
             NavigationLink { FocusSettingsView() } label: { SettingsRow("Focus & gestures", symbol: "viewfinder", detail: "Follow position and reading controls") }
+            Toggle(isOn: $store.ultraSaver) {
+                SettingsRow("Ultra battery saver", symbol: "leaf", detail: "A still page that turns by itself, dim on black")
+            }
         }
         Section("Listening") {
             NavigationLink { VoiceList(forBook: bookID) } label: {
@@ -118,6 +121,7 @@ struct PageAppearanceSettingsView: View {
                 if store.customThemes.contains(where: { $0.id == store.theme }) {
                     Button("Delete selected theme", role: .destructive) { store.customThemes.removeAll { $0.id == store.theme }; store.selectTheme("System") }
                 }
+                if store.ultraSaver { Text("Ultra battery saver shows dim text on black until you turn it off.").font(.footnote).foregroundStyle(.secondary) }
             }
             Section("Spoken word") {
                 Toggle("Highlight spoken word", isOn: $store.highlightWords)
@@ -156,11 +160,12 @@ struct FocusSettingsView: View {
             Section {
                 Picker("Reading refresh rate", selection: $store.readingRefreshRate) {
                     ForEach(ReadingRefreshRate.allCases) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented)
+                }.pickerStyle(.segmented).disabled(store.ultraSaver)
                 Toggle("Keep screen awake while listening", isOn: store.backgroundListening ? $store.keepAwake : .constant(true))
                     .disabled(!store.backgroundListening)
             } header: { Text("Screen") } footer: {
-                Text("Choose 60 Hz to save power or 120 Hz for smoother scrolling on ProMotion displays. iOS controls the actual rate. "
+                Text((store.ultraSaver ? "Ultra battery saver keeps the page still, so line position and refresh rate don’t apply. "
+                      : "Choose 60 Hz to save power or 120 Hz for smoother scrolling on ProMotion displays. iOS controls the actual rate. ")
                      + (store.backgroundListening ? "" : "Without background listening the screen stays on while Paper reads to you. ")
                      + "Normal Auto-Lock resumes when you pause, open a menu or reach the end of the sleep timer.")
             }

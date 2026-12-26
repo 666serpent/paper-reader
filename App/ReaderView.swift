@@ -33,7 +33,7 @@ struct ReaderView: View {
     private var showingPage: Bool { readerVisible && store.selectedBook == bookID }
     private var covered: Bool { contents || voices || options || speedOptions || imageData != nil || player.error != nil || store.error != nil }
     private var usageMode: UsageMode {
-        .reader(visible: showingPage, covered: covered, following: screenPolicy.followsPlayback, rate: store.readingRefreshRate)
+        .reader(visible: showingPage, covered: covered, following: screenPolicy.followsPlayback, rate: store.readingRefreshRate, saver: store.ultraSaver)
     }
     private var screenPolicy: ReadingScreenPolicy {
         ReadingScreenPolicy(keepAwake: store.keepAwake, backgroundListening: store.backgroundListening,
@@ -126,7 +126,8 @@ struct ReaderView: View {
                                     .allowsHitTesting(!player.playing)
                             }
                         } else {
-                            paragraph(block, active: block.id == activeBlockID, followsPlayback: followsPlayback)
+                            let active = block.id == activeBlockID
+                            settled(block, unless: active) { paragraph(block, active: active, followsPlayback: followsPlayback)
                                 .overlay(alignment: .topLeading) {
                                     if controlsVisible, let focus = focusedLine, focus.blockID == block.id, player.activeBlockID == block.id {
                                         VStack(spacing: 0) {
@@ -145,7 +146,7 @@ struct ReaderView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
-                                .id(block.id)
+                            }.id(block.id)
                         }
                     }
                     if !player.playing, player.position.chapter + 1 < (book?.chapters.count ?? 0) {
@@ -202,12 +203,7 @@ struct ReaderView: View {
         .onChange(of: player.playing) { _, active in
             readingReturnDirection = nil
             if active { centerSpokenLine(proxy) }
-            else {
-                lastReplaySwipeTime = nil
-                #if os(iOS)
-                followState.reset()
-                #endif
-            }
+            else { lastReplaySwipeTime = nil }
         }
         .onChange(of: player.position) { _, _ in
             if focusedLine?.blockID != player.activeBlockID { focusedLine = nil; readingReturnDirection = nil }
@@ -225,22 +221,29 @@ struct ReaderView: View {
             }
         }
     }
+    @ViewBuilder private func settled(_ block: ReadingBlock, unless active: Bool, @ViewBuilder content: @escaping () -> some View) -> some View {
+        #if os(iOS)
+        SettledParagraph(look: active ? nil : .init(block: block, appearance: store.appearance, color: store.pageText), content: content).equatable()
+        #else
+        content()
+        #endif
+    }
     @ViewBuilder private func paragraph(_ block: ReadingBlock, active: Bool, followsPlayback: Bool) -> some View {
         #if os(iOS)
         NarratedParagraph(text: block.text,
                           fontSize: block.kind == .heading ? store.fontSize * 1.4 : store.fontSize,
                           appearance: store.appearance, textColor: store.pageText, heading: block.kind == .heading,
                           highlight: store.highlightWords && active ? player.activeWordRange : nil,
-                          highlightColor: store.highlightColor.opacity(0.48),
+                          highlightColor: store.highlightColor.opacity(store.ultraSaver ? 0.3 : 0.48),
                           focusCharacter: !player.playing && active ? focusCharacter() : nil,
                           onWordTap: { word in
                               if player.playing { player.pause(); return }
                               if let word { player.readWord(in: block.id, at: word.location) }
                           },
-                          followSample: { player.readingSample(in: block.id, lookAhead: $0) },
-                          followAnchor: block.id, followState: followState,
+                          followVoice: { player.readingVoice(in: block.id) }, followState: followState,
                           following: followsPlayback && active,
                           highlightsFollowingWord: store.highlightWords,
+                          refreshRate: store.readingRefreshRate, turnsPages: store.ultraSaver,
                           reduceMotion: reduceMotion) { line in
             guard !player.playing, player.activeBlockID == block.id else { return }
             let focus = FocusedReadingLine(blockID: block.id, line: line)

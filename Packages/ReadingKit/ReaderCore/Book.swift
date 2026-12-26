@@ -71,9 +71,10 @@ public struct SpeechSegment: Identifiable, Sendable {
     public var textRange: NSRange = NSRange(location: 0, length: 0)
     public static func make(from chapter: Chapter) -> [SpeechSegment] {
         var result: [SpeechSegment] = []
+        // Making a tokenizer takes longer than using it.
+        let tokenizer = NLTokenizer(unit: .sentence)
         for block in chapter.blocks where block.kind != .image {
             var searchStart = block.text.startIndex
-            let tokenizer = NLTokenizer(unit: .sentence)
             tokenizer.string = block.text
             tokenizer.enumerateTokens(in: block.text.startIndex..<block.text.endIndex) { range, _ in
                 // Bound generation latency and memory even for very long sentences.

@@ -10,7 +10,7 @@ public struct ReadingScreenPolicy: Sendable {
     public let followsPlayback: Bool
     public let staysAwake: Bool
 
-    /// Only visible narration needs display callbacks. Allowing Auto-Lock
+    /// Only visible narration needs to be followed. Allowing Auto-Lock
     /// should never disable scrolling while the user is still reading.
     /// Without background listening a locked screen would end the narration.
     public init(keepAwake: Bool, backgroundListening: Bool = true, readerVisible: Bool, sceneActive: Bool,
@@ -20,7 +20,7 @@ public struct ReadingScreenPolicy: Sendable {
     }
 }
 
-/// Refresh-rate independent following driven by actual display callbacks.
+/// Refresh-rate independent following.
 public enum ReadingFollowMotion {
     /// Follow the timed trajectory directly. Only initial positioning, a seek
     /// or a paragraph change needs a finite ease; no perpetual trailing spring.
@@ -45,6 +45,54 @@ public enum ReadingFollowMotion {
     }
     public static func preferredRate(displayMaximum: Int, selection: ReadingRefreshRate = .proMotion) -> Int {
         min(max(1, displayMaximum), selection.rawValue)
+    }
+}
+
+/// The next seconds of following the voice, worked out in one go: the page's
+/// offset in whole pixels and the spoken words, each with the time it changes.
+public struct ReadingFollowPlan {
+    public struct Target {
+        public var offset: Double
+        public var word: NSRange?
+        public init(offset: Double, word: NSRange?) { self.offset = offset; self.word = word }
+    }
+    public private(set) var offsets: [(seconds: Double, value: Double)] = []
+    public private(set) var words: [(seconds: Double, value: NSRange?)] = []
+    public private(set) var seconds = 0.0
+    private static let step = 1.0 / 240
+
+    /// - Parameters:
+    ///   - travel: the farthest the page moves in one plan, so that the text
+    ///     along the way can be drawn beforehand
+    ///   - target: where the page belongs so many seconds from now, or nil when
+    ///     that is not known yet
+    public init?(from start: Double, scale: Double, limit: Double, travel: Double, reduceMotion: Bool, target: (_ seconds: Double) -> Target?) {
+        guard start.isFinite, scale > 0, let first = target(0), first.offset.isFinite else { return nil }
+        // Coming from far away, show only the last part of the way.
+        var offset = min(first.offset + travel, max(first.offset - travel, start))
+        var transition = ReadingFollowMotion.Transition()
+        let anchor = UUID()
+        for tick in 0..<max(1, Int(limit / Self.step)) {
+            let time = Double(tick) * Self.step
+            guard let next = tick == 0 ? first : target(time), next.offset.isFinite else { break }
+            offset = transition.offset(current: offset, target: next.offset, elapsed: tick == 0 ? 0 : Self.step, anchor: anchor, reduceMotion: reduceMotion)
+            let pixel = (offset * scale).rounded() / scale
+            if offsets.last?.value != pixel {
+                guard offsets.isEmpty || abs(pixel - first.offset) <= travel + 1 else { break }
+                offsets.append((time, pixel))
+            }
+            if words.isEmpty || words[words.count - 1].value != next.word { words.append((time, next.word)) }
+            seconds = time + Self.step
+        }
+    }
+}
+
+/// The still page of the ultra saver. It turns when the voice reaches a line
+/// near its end and keeps a little of the text before that line in view.
+public enum ReadingPageTurn {
+    public static func offset(top: Double, bottom: Double, page: Double, height: Double) -> Double {
+        if top >= page + height * 0.08, bottom <= page + height * 0.9 { return page }
+        return top - height * 0.14
     }
 }
 

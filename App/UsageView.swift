@@ -34,6 +34,7 @@ struct UsageView: View {
                     DisclosureGroup("Focus details") {
                         LabeledContent("60 Hz selected", value: time(activity[.focus60].seconds))
                         LabeledContent("120 Hz selected", value: time(activity[.focus120].seconds))
+                        LabeledContent("Ultra battery saver", value: time(activity[.saver].seconds))
                         LabeledContent("CPU time", value: time(focus.cpuSeconds))
                         if focus.sampledHighMiB > 0 {
                             LabeledContent("Highest RAM sample", value: "\(focus.sampledHighMiB) MiB")

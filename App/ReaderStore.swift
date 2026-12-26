@@ -59,7 +59,8 @@ actor LibraryWriter {
     var fontSize: Double { get { appearance.fontSize } set { appearance.fontSize = newValue } }
     var serif: Bool { get { appearance.fontName == "System Serif" } set { appearance.fontName = newValue ? "System Serif" : "System Sans" } }
     var theme: String { get { appearance.themeID } set { appearance.themeID = newValue } }
-    var selectedTheme: ReaderTheme? { (ReaderTheme.builtins + customThemes).first { $0.id == theme } }
+    private var chosenTheme: ReaderTheme? { (ReaderTheme.builtins + customThemes).first { $0.id == theme } }
+    var selectedTheme: ReaderTheme? { ultraSaver ? .ultraSaver : chosenTheme }
     var pageBackground: Color {
         if let value = selectedTheme { return Color(readerHex: value.background) }
         #if os(iOS)
@@ -85,6 +86,15 @@ actor LibraryWriter {
             if PlaybackSmoke.enabled { return }
             #endif
             UserDefaults.standard.set(backgroundListening, forKey: "backgroundListening")
+        }
+    }
+    /// The page stands still and turns by itself, dim on black.
+    @Published var ultraSaver = UserDefaults.standard.bool(forKey: "ultraSaver") {
+        didSet {
+            #if DEBUG
+            if PlaybackSmoke.enabled { return }
+            #endif
+            UserDefaults.standard.set(ultraSaver, forKey: "ultraSaver")
         }
     }
     @AppStorage("favoriteVoices") var favoriteVoices = "af_bella,af_heart"
@@ -144,7 +154,7 @@ actor LibraryWriter {
     var colorScheme: ColorScheme? { selectedTheme.map { $0.dark ? .dark : .light } }
     func selectTheme(_ id: String) {
         theme = id
-        if let selectedTheme { highlightHex = selectedTheme.highlight }
+        if let chosenTheme { highlightHex = chosenTheme.highlight }
     }
     func addListeningTime(_ seconds: Double) {
         guard seconds.isFinite, seconds > 0 else { return }

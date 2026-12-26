@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.9.0 (20) — 2026-12-25
+
+- The first day on an iPhone 14 Pro drained about twice as much as expected after 0.8.0. The reading screen turned out to be costly in long chapters, which had not been measured. Its processor energy on an M1 Mac fell by 87 % at 300 paragraphs and by 96 % at 1000, and hardly depends on the length any more. The page looks and moves as before. Method and details are in [Docs/ENERGY-0.9.0.md](Docs/ENERGY-0.9.0.md).
+- Added Reading → Ultra battery saver, off by default: dim text on black and a still page that turns by itself when the voice nears its end. Your theme returns when you turn it off. Usage reports count this time separately.
+- The page's movement and the marked words are planned up to ten seconds ahead and played by Core Animation, so the app no longer wakes for every frame.
+- Long chapters open faster and need far less memory, because only the text near the screen is drawn.
+- Fixed: the controls of an open book kept the old theme's look, and switches were white on white on dark pages.
+- Built with Xcode for the iPhone (unsigned) and the simulator, and all tests passed. Battery, heat and the feel of scrolling still need an iPhone.
+
 ## 0.8.0 (19) — 2026-12-23
 
 - Speech now runs on the Neural Engine, with a version of Kokoro-82M built for it. The voices sound as before. On an M1 Mac narration needs about a quarter of the former energy at 1× and less than a third at 2.5×, and a cold Play starts in 2 seconds instead of 6 to 7. The iPhone has not been measured yet. Method and details are in [Docs/ENERGY-0.8.0.md](Docs/ENERGY-0.8.0.md).

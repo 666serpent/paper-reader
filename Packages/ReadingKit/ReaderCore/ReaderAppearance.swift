@@ -51,6 +51,8 @@ public struct ReaderTheme: Codable, Equatable, Identifiable, Sendable {
         .init(id: "Dark", name: "Dusk", background: "242424", text: "E9E7E1", dark: true),
         .init(id: "Black", name: "Black", background: "000000", text: "E8E8E8", dark: true)
     ]
+    /// Dark pixels of an OLED screen need next to no power.
+    public static let ultraSaver = Self(id: "UltraSaver", name: "Ultra battery saver", background: "000000", text: "A0A0A0", dark: true)
 }
 
 /// A frozen estimate covers every remaining sentence. Rendering more audio does

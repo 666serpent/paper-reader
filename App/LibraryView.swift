@@ -5,7 +5,6 @@ import ReaderCore
 
 struct RootView: View {
     @EnvironmentObject var store: ReaderStore
-    @EnvironmentObject var player: SpeechPlayer
     private var tabs: some View {
         TabView {
             LibraryView().tabItem { Label("Library", systemImage: "books.vertical.fill") }
@@ -18,6 +17,17 @@ struct RootView: View {
         .readerCover(isPresented: Binding(get: { store.selectedBook != nil }, set: { if !$0 { store.selectedBook = nil } })) {
             if let id = store.selectedBook { ReaderView(bookID: id) }
         }
+        .modifier(ProblemAlert())
+    }
+}
+
+/// Observes the player in place of RootView, whose reader would otherwise be
+/// handed over anew with every paragraph.
+private struct ProblemAlert: ViewModifier {
+    @EnvironmentObject var store: ReaderStore
+    @EnvironmentObject var player: SpeechPlayer
+    func body(content: Content) -> some View {
+        content
         .alert("Something needs attention", isPresented: Binding(get: { (store.error != nil || player.error != nil) && store.selectedBook == nil }, set: { if !$0 { store.error = nil; player.error = nil } })) {
             Button("OK") { store.error = nil; player.error = nil }
         } message: { Text(store.error ?? player.error ?? "") }

@@ -1,8 +1,10 @@
 # Next working session
 
-## Check 0.8.0 (19) on the iPhone
+## Check 0.9.0 (20) on the iPhone
 
-The speech model, the preparation of speech, saving and the default refresh rate changed in this version without access to Xcode or a phone. Read [ENERGY-0.8.0.md](ENERGY-0.8.0.md) first, then work through its iPhone checklist. Compare the usage report with one from 0.7.0 (18) if there is one.
+The reading screen was rebuilt and the ultra battery saver added after a first day of use drained more than expected. Both were checked in the simulator only. Read [ENERGY-0.9.0.md](ENERGY-0.9.0.md) and work through its iPhone checklist, then through the one in [ENERGY-0.8.0.md](ENERGY-0.8.0.md), which is still open.
+
+Ask for the usage report of that first day (Settings → Activity → Usage → Share usage report) together with the version, reading speed, theme, brightness and book format. They are not known, and without them the drain cannot be divided between screen, speech and page.
 
 ## Review normal use after 0.7.0 (18) is installed
 
