@@ -49,7 +49,7 @@ Fast scrolling through 300 paragraphs takes 2.8 ms of the main thread per frame 
 - Nothing moves differently. The text is drawn exactly as before, pixel for pixel.
 - **Reading → Ultra battery saver**, in the reader's settings and in the Settings tab. Off by default.
 - The controls of an open book follow a new theme at once. In 0.8.0 they stayed light on a dark page.
-- Switches can be told apart on dark pages. They were white on white.
+- Switches can be told apart on dark pages. They were white on white. Inside an open book this works since 0.9.1, because SwiftUI does not hand a toggle style on to sheets (`readerSwitches()`).
 
 ## What changed and why
 

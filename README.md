@@ -2,7 +2,7 @@
 
 A personal, native iPhone reader that reads your books aloud, entirely on the device. SwiftUI navigation, system tabs and Liquid Glass on iOS 26, with a quiet fullscreen reading surface. No bookstore tab, account or speech subscription.
 
-**Current version 0.9.0 (20).** Paper was previously called Still. The existing installation keeps its bundle identifier and storage locations so an update preserves the library.
+**Current version 0.9.1 (21).** Paper was previously called Still. The existing installation keeps its bundle identifier and storage locations so an update preserves the library.
 
 <p><img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="Paper: a folded sheet with a highlighted line on charcoal"></p>
 

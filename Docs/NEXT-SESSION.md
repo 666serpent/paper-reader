@@ -1,6 +1,6 @@
 # Next working session
 
-## Check 0.9.0 (20) on the iPhone
+## Check 0.9.1 (21) on the iPhone
 
 The reading screen was rebuilt and the ultra battery saver added after a first day of use drained more than expected. Both were checked in the simulator only. Read [ENERGY-0.9.0.md](ENERGY-0.9.0.md) and work through its iPhone checklist, then through the one in [ENERGY-0.8.0.md](ENERGY-0.8.0.md), which is still open.
 
