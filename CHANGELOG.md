@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.9.1 (21) — 2026-12-25
+
+- Fixed: switches in the settings of an open book were still white on white on dark pages, so it was hard to see that they were on. 0.9.0 had only fixed the Settings tab. Checked in the simulator only.
+
 ## 0.9.0 (20) — 2026-12-25
 
 - The first day on an iPhone 14 Pro drained about twice as much as expected after 0.8.0. The reading screen turned out to be costly in long chapters, which had not been measured. Its processor energy on an M1 Mac fell by 87 % at 300 paragraphs and by 96 % at 1000, and hardly depends on the length any more. The page looks and moves as before. Method and details are in [Docs/ENERGY-0.9.0.md](Docs/ENERGY-0.9.0.md).

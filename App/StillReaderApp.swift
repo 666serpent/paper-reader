@@ -18,10 +18,10 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 .tint(Color.primary)
                 #if os(iOS)
                 .background(WindowStyle(scheme: store.colorScheme))
-                .toggleStyle(ReaderToggleStyle())
                 #else
                 .preferredColorScheme(store.colorScheme)
                 #endif
+                .readerSwitches()
                 .task {
                     player.connect(store)
                     try? await player.worker.prepare()
@@ -104,6 +104,15 @@ extension View {
 
 
 extension View {
+    /// SwiftUI does not hand a style on to sheets and covers. Each one with
+    /// switches needs this again.
+    func readerSwitches() -> some View {
+        #if os(iOS)
+        toggleStyle(ReaderToggleStyle())
+        #else
+        self
+        #endif
+    }
     @ViewBuilder func readerCover<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
         #if os(iOS)
         self.fullScreenCover(isPresented: isPresented, content: content)

@@ -97,7 +97,7 @@ struct ReaderView: View {
         }
         .sheet(isPresented: $contents) { contentsView }
         .sheet(isPresented: $voices) { NavigationStack { VoiceList(forBook: bookID) } }
-        .sheet(isPresented: $options) { NavigationStack { ReadingOptionsView(bookID: bookID) } }
+        .sheet(isPresented: $options) { NavigationStack { ReadingOptionsView(bookID: bookID) }.readerSwitches() }
         .sheet(isPresented: $speedOptions) { speedSheet }
         .sheet(isPresented: Binding(get: { imageData != nil }, set: { if !$0 { imageData = nil } })) {
             if let data = imageData, let image = platformImage(data) {

@@ -11,6 +11,8 @@ Checked on 2026-12-25 on an Apple M1 Mac (8 GB, macOS 27.0.1) with Xcode 27.3 an
 - **By hand.** Tapping to pause, tapping a word to read from it, scrolling away and Back to reading, leaving Paper and returning, rotation during narration, the settings sheet and its live preview, and the error message in the library.
 - **Not checked.** Everything that needs a phone: battery, heat, the actual refresh rate, how the page feels at 60 Hz and 120 Hz, and the ultra battery saver on an OLED screen. The iPhone checklist of 0.8.0 is still open as well.
 
+**0.9.1 (21)** changes only the look of switches. In the simulator, switches that are on were gray in Ultra battery saver and Appearance inside a book with the Black theme, and black with the Paper theme. The Release build for the simulator succeeded. The unit tests were not repeated.
+
 ## iPhone memory history
 
 These are physical iPhone 14 Pro observations. The tests used different workloads and iOS versions. They document what happened in each run, so a percentage saving cannot be inferred.
