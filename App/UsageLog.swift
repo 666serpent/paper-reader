@@ -6,14 +6,14 @@ import UIKit
 #endif
 
 enum UsageMode: String, CaseIterable {
-    case menus, book, focus60, focus120
+    case menus, book, focus60, focus120, saver
 
-    var focused: Bool { self == .focus60 || self == .focus120 }
+    var focused: Bool { self == .focus60 || self == .focus120 || self == .saver }
 
-    static func reader(visible: Bool, covered: Bool, following: Bool, rate: ReadingRefreshRate) -> Self {
+    static func reader(visible: Bool, covered: Bool, following: Bool, rate: ReadingRefreshRate, saver: Bool = false) -> Self {
         guard visible, !covered else { return .menus }
         guard following else { return .book }
-        return rate == .standard ? .focus60 : .focus120
+        return saver ? .saver : rate == .standard ? .focus60 : .focus120
     }
 }
 
@@ -43,7 +43,7 @@ struct UsageDay: Codable, Equatable {
         get { totals[mode.rawValue] ?? UsageCounters() }
         set { totals[mode.rawValue] = newValue }
     }
-    var focus: UsageCounters { self[.focus60] + self[.focus120] }
+    var focus: UsageCounters { self[.focus60] + self[.focus120] + self[.saver] }
     var totalSeconds: Double { self[.menus].seconds + self[.book].seconds + focus.seconds }
 
     mutating func add(_ day: UsageDay) {

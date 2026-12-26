@@ -49,18 +49,20 @@ public struct ReadingMetrics: Sendable {
     private var measured: [Int: Double] = [:]
     public private(set) var totalWords = 0
     public init(book: Book) {
+        // Making a tokenizer takes longer than using it.
+        let tokenizer = NLTokenizer(unit: .word)
         for (chapter, value) in book.chapters.enumerated() {
             for segment in SpeechSegment.make(from: value) {
                 let position = ReadingPosition(chapter: chapter, segment: segment.id)
-                let count = Self.countWords(segment.text)
+                let count = Self.countWords(segment.text, with: tokenizer)
                 indices[position] = entries.count
                 entries.append(Entry(position: position, blockID: segment.blockID, heading: segment.heading, words: count, priorWords: totalWords))
                 totalWords += count
             }
         }
     }
-    public static func countWords(_ text: String) -> Int {
-        let tokenizer = NLTokenizer(unit: .word); tokenizer.string = text
+    public static func countWords(_ text: String, with tokenizer: NLTokenizer = NLTokenizer(unit: .word)) -> Int {
+        tokenizer.string = text
         var count = 0
         tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
             if text[range].contains(where: { $0.isLetter || $0.isNumber }) { count += 1 }

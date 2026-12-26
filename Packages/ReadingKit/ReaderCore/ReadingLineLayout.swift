@@ -44,6 +44,8 @@ public enum ReadingViewport {
         container.lineFragmentPadding = 0
         container.widthTracksTextView = false
         manager.addTextContainer(container)
+        // As in a text view. Without this TextKit is twenty times slower.
+        manager.allowsNonContiguousLayout = true
         storage.addLayoutManager(manager)
     }
     @discardableResult public func setWidth(_ value: CGFloat) -> CGSize {

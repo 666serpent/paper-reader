@@ -32,14 +32,30 @@ final class NarrationAudioTests: XCTestCase {
         }
         await MainActor.run { XCTAssertNil(probe.buffer); audio.stop() }
     }
-    func testPresentationClockIsSafeBeforePlaybackAndAtInvalidLookAhead() throws {
+    func testHearingLooksAheadAsFarAsSpeechIsPrepared() throws {
         var description = AudioComponentDescription(componentType: kAudioUnitType_Mixer, componentSubType: kAudioUnitSubType_MultiChannelMixer, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
         guard AudioComponentFindNext(nil, &description) != nil else { throw XCTSkip("Run the native ReaderAudioTests scheme for audio-unit checks.") }
-        MainActor.assumeIsolated {
+        try MainActor.assumeIsolated {
             let audio = NarrationAudio()
-            XCTAssertEqual(audio.presentationSampleTime(after: .nan), 0)
-            XCTAssertEqual(audio.presentationSampleTime(after: 0.016), audio.sampleTime)
+            XCTAssertNil(audio.hearing(), "There is no clock before playback")
+            audio.rate = 2
+            try audio.engine.enableManualRenderingMode(.offline, format: NarrationAudio.format, maximumFrameCount: 4096)
+            for sentence in 0..<2 {
+                let pcm = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 24_000)!
+                pcm.frameLength = 24_000
+                for index in 0..<24_000 { pcm.floatChannelData![0][index] = 0.2 * sin(Float(index) * 2 * .pi * 220 / 24_000) }
+                audio.schedule(pcm, at: Int64(sentence * 24_000)) {}
+            }
+            try audio.play()
+            let output = AVAudioPCMBuffer(pcmFormat: NarrationAudio.format, frameCapacity: 4096)!
+            for _ in 0..<2 { XCTAssertEqual(try audio.engine.renderOffline(4096, to: output), .success) }
+            let hearing = try XCTUnwrap(audio.hearing())
+            XCTAssertEqual(try XCTUnwrap(hearing(0)), audio.sampleTime, accuracy: 240)
+            // At double speed a quarter of a second covers twice the source.
+            XCTAssertEqual(try XCTUnwrap(hearing(0.25)), audio.sampleTime + 12_000, accuracy: 480)
+            XCTAssertNil(hearing(5), "Nothing is prepared that far")
             audio.stop()
+            XCTAssertNil(audio.hearing())
         }
     }
     func testResumeExcerptCutsAtTheOriginalAudioTimestampWithoutChangingSource() throws {

@@ -34,6 +34,9 @@ final class UsageLogTests: XCTestCase {
         XCTAssertEqual(UsageMode.reader(visible: true, covered: false, following: false, rate: .standard), .book)
         XCTAssertEqual(UsageMode.reader(visible: true, covered: false, following: true, rate: .standard), .focus60)
         XCTAssertEqual(UsageMode.reader(visible: true, covered: false, following: true, rate: .proMotion), .focus120)
+        XCTAssertEqual(UsageMode.reader(visible: true, covered: false, following: true, rate: .proMotion, saver: true), .saver)
+        XCTAssertEqual(UsageMode.reader(visible: true, covered: false, following: false, rate: .standard, saver: true), .book)
+        XCTAssertTrue(UsageMode.saver.focused)
     }
 
     @MainActor func testLockAndBackgroundAudioNeverCountAsScreenTime() async throws {

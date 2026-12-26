@@ -88,19 +88,24 @@ import Darwin
         heardFrame = timeline.first { output < $0.outputEnd }?.sourceFrame(at: output) ?? timeline.last?.sourceEnd ?? resumeFrame
         return heardFrame
     }
-    /// Display-only projection from the last audio render quantum to the next
-    /// presentation frame. Audible accounting and pause/resume use sampleTime.
-    public func presentationSampleTime(after seconds: Double) -> AVAudioFramePosition {
-        guard node.isPlaying, engine.isRunning, !engine.isInManualRenderingMode,
-              let render = node.lastRenderTime, render.isHostTimeValid, render.isSampleTimeValid,
-              let time = node.playerTime(forNodeTime: render), time.isSampleTimeValid else { return sampleTime }
-        let elapsed = AVAudioTime.seconds(forHostTime: mach_absolute_time()) - AVAudioTime.seconds(forHostTime: render.hostTime)
-        let lookAhead = seconds.isFinite ? min(0.05, max(0, seconds)) : 0
-        // One render quantum, which the audio session may lengthen, plus a frame.
-        let advance = min(0.12, max(0, elapsed + lookAhead))
-        let output = max(0, time.sampleTime + Int64(advance * Self.sampleRate) - Int64(engine.outputNode.presentationLatency * Self.sampleRate))
-        if let span = timeline.first(where: { output < $0.outputEnd }) { return span.sourceFrame(at: output) }
-        return timeline.last?.sourceEnd ?? resumeFrame
+    /// Which source frame the listener hears so many seconds from now, as far as
+    /// speech is converted. Display only: accounting and resuming use sampleTime.
+    /// Nil until the audio clock runs.
+    public func hearing() -> ((Double) -> AVAudioFramePosition?)? {
+        guard node.isPlaying, engine.isRunning, let render = node.lastRenderTime, render.isSampleTimeValid,
+              let time = node.playerTime(forNodeTime: render), time.isSampleTimeValid else { return nil }
+        var output = Double(time.sampleTime)
+        if !engine.isInManualRenderingMode {
+            guard render.isHostTimeValid else { return nil }
+            let elapsed = AVAudioTime.seconds(forHostTime: mach_absolute_time()) - AVAudioTime.seconds(forHostTime: render.hostTime)
+            // At most one render quantum, which the audio session may lengthen.
+            output += (min(0.12, max(0, elapsed)) - engine.outputNode.presentationLatency) * Self.sampleRate
+        }
+        let spans = timeline
+        return { seconds in
+            let frame = Int64(output + seconds * Self.sampleRate)
+            return spans.first { frame < $0.outputEnd }?.sourceFrame(at: frame)
+        }
     }
     public func schedule(_ buffer: AVAudioPCMBuffer, at frame: AVAudioFramePosition, completion: @escaping @Sendable () -> Void) {
         let request = Request(buffer: buffer, start: frame, completion: completion)

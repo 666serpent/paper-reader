@@ -98,6 +98,49 @@ final class ReadingLineLayoutTests: XCTestCase {
         XCTAssertEqual(transition.offset(current: value, target: 80.5, elapsed: 1.0 / 120, anchor: next, reduceMotion: false), 80.5, accuracy: 0.001)
     }
 
+    func testPlannedFollowingMatchesFollowingFrameByFrame() throws {
+        func target(_ seconds: Double) -> ReadingFollowPlan.Target? {
+            seconds < 8 ? .init(offset: 500 + seconds * 30, word: NSRange(location: Int(seconds * 4), length: 1)) : nil
+        }
+        let plan = try XCTUnwrap(ReadingFollowPlan(from: 460, scale: 3, limit: 10, travel: 400, reduceMotion: false, target: target))
+        XCTAssertEqual(plan.seconds, 8, accuracy: 0.01, "It ends where the voice is no longer known")
+        XCTAssertEqual(plan.words.count, 32)
+        XCTAssertEqual(plan.words[5].seconds, 1.25, accuracy: 0.005)
+        for offset in plan.offsets { XCTAssertEqual(offset.value * 3, (offset.value * 3).rounded(), accuracy: 0.0001, "Only whole pixels are visible") }
+        // Ninety pixels a second, a little more while the page catches up.
+        XCTAssertLessThan(plan.offsets.count, 860)
+        var transition = ReadingFollowMotion.Transition()
+        var value = 460.0
+        let anchor = UUID()
+        for frame in 0..<480 {
+            let time = Double(frame) / 60
+            value = transition.offset(current: value, target: try XCTUnwrap(target(time)).offset, elapsed: frame == 0 ? 0 : 1.0 / 60, anchor: anchor, reduceMotion: false)
+            XCTAssertEqual(try XCTUnwrap(plan.offsets.last { $0.seconds <= time + 0.0001 }).value, value, accuracy: 0.2)
+        }
+    }
+
+    func testPlanStaysWithinTheTextDrawnBeforehand() throws {
+        func plan(reduceMotion: Bool) throws -> ReadingFollowPlan {
+            try XCTUnwrap(ReadingFollowPlan(from: 0, scale: 3, limit: 10, travel: 400, reduceMotion: reduceMotion) { .init(offset: 9_000 + $0 * 100, word: nil) })
+        }
+        let far = try plan(reduceMotion: false)
+        XCTAssertEqual(try XCTUnwrap(far.offsets.first).value, 8_600)
+        XCTAssertEqual(try XCTUnwrap(far.offsets.last).value, 9_400, accuracy: 2)
+        XCTAssertEqual(far.seconds, 4, accuracy: 0.05)
+        XCTAssertEqual(try XCTUnwrap(try plan(reduceMotion: true).offsets.first).value, 9_000)
+        XCTAssertNil(ReadingFollowPlan(from: 0, scale: 3, limit: 10, travel: 400, reduceMotion: false) { _ in nil })
+    }
+
+    func testStillPageTurnsAtItsEndAndKeepsTheLinesBefore() {
+        func page(top: Double, page: Double) -> Double { ReadingPageTurn.offset(top: top, bottom: top + 30, page: page, height: 800) }
+        XCTAssertEqual(page(top: 1_100, page: 1_000), 1_000)
+        XCTAssertEqual(page(top: 1_690, page: 1_000), 1_000)
+        let turned = page(top: 1_720, page: 1_000)
+        XCTAssertEqual(turned, 1_608, accuracy: 0.001)
+        XCTAssertEqual(page(top: 1_720, page: turned), turned, "One turn is enough")
+        XCTAssertEqual(page(top: 500, page: 1_000), 388, accuracy: 0.001, "Also after going back")
+    }
+
     func testLinePacingContinuesAcrossWordPausesAndHandlesWrappedWord() {
         let words = [ReadingTimedWord(range: NSRange(location: 0, length: 4), start: 0, end: 0.2),
                      ReadingTimedWord(range: NSRange(location: 5, length: 4), start: 0.8, end: 1)]

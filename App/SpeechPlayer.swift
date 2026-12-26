@@ -225,8 +225,8 @@ struct ReadingSpeechSample {
     private var suspended: Bool { inBackground && store?.backgroundListening != true }
     private var ambienceTask: Task<Void, Never>?
     private var ambiencePreviewTask: Task<Void, Never>?
-    // Sampled by the native paragraph during playback. Publishing each word
-    // invalidated the entire SwiftUI reader while it was also scrolling.
+    // Brought up to date when a sentence begins and on pause. The page plans
+    // the words in between itself.
     private(set) var activeWordRange: NSRange?
     private(set) var activeCharacterPosition: Double?
     private(set) var bufferedSeconds: Double = 0
@@ -486,25 +486,25 @@ struct ReadingSpeechSample {
         if let id = bookID { store?.update(id) { $0.finished = false } }
         savePosition(); fillBuffer(); play()
     }
-    /// Queried directly by the display link, without publishing whole-reader
-    /// SwiftUI updates at the display's refresh rate.
-    func readingSample(in blockID: UUID, lookAhead: TimeInterval = 0) -> ReadingSpeechSample? {
-        let frame = audio.presentationSampleTime(after: lookAhead)
-        // The last sentence stays current until its completion arrives.
-        guard playing, nodeStarted, let item = scheduled.first(where: { frame < $0.end }) ?? scheduled.last else {
-            guard activeBlockID == blockID, let character = activeCharacterPosition else { return nil }
-            return ReadingSpeechSample(character: character, word: activeWordRange)
+    /// What the listener hears from now on in one paragraph, so that the page's
+    /// movement can be worked out ahead of time.
+    func readingVoice(in blockID: UUID) -> ((TimeInterval) -> ReadingSpeechSample?)? {
+        guard playing, nodeStarted, let hearing = audio.hearing() else { return nil }
+        let queue = scheduled
+        return { seconds in
+            // The last sentence stays current until its completion arrives.
+            guard let frame = hearing(seconds), let item = queue.first(where: { frame < $0.end }) ?? queue.last,
+                  item.item.segment.blockID == blockID else { return nil }
+            let segment = item.item.segment
+            let seconds = Double(min(item.end, max(item.start, frame)) - item.start) / 24_000
+            guard let word = item.item.speech.words.last(where: { $0.start <= seconds }) else {
+                return ReadingSpeechSample(character: Double(segment.textRange.location + (item.item.speech.words.first?.location ?? 0)), word: nil)
+            }
+            let progress = min(1, max(0, (seconds - word.start) / max(0.01, word.end - word.start)))
+            let range = NSRange(location: segment.textRange.location + word.location, length: word.length)
+            return ReadingSpeechSample(character: Double(range.location) + Double(word.length) * progress, word: range,
+                                       seconds: seconds, sourceOffset: segment.textRange.location, timedWords: item.item.timedWords)
         }
-        let segment = item.item.segment
-        guard segment.blockID == blockID else { return nil }
-        let seconds = Double(min(item.end, max(item.start, frame)) - item.start) / 24_000
-        guard let word = item.item.speech.words.last(where: { $0.start <= seconds }) else {
-            return ReadingSpeechSample(character: Double(segment.textRange.location + (item.item.speech.words.first?.location ?? 0)), word: nil)
-        }
-        let progress = min(1, max(0, (seconds - word.start) / max(0.01, word.end - word.start)))
-        let range = NSRange(location: segment.textRange.location + word.location, length: word.length)
-        return ReadingSpeechSample(character: Double(range.location) + Double(word.length) * progress, word: range,
-                                   seconds: seconds, sourceOffset: segment.textRange.location, timedWords: item.item.timedWords)
     }
     func saveReadingPlace() { tick(); savePosition(); savePaces() }
 
@@ -708,8 +708,8 @@ struct ReadingSpeechSample {
         activeWordRange = nil; activeCharacterPosition = nil; pendingSourceOffset = 0; savePosition(narrating: playing); updateNowPlaying()
         refreshReadingEstimate()
     }
-    /// The page follows the audio on its display link, so this clock only has
-    /// to notice when the next sentence begins.
+    /// The page plans its own way, so this clock only has to notice when the
+    /// next sentence begins.
     private func startClock() {
         stopClock(); tick()
         let current = scheduled.first { lastSample < $0.end }

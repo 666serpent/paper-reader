@@ -1,5 +1,7 @@
 # Energy work in 0.8.0 (19)
 
+> **Later findings.** The first day on an iPhone 14 Pro drained about twice what was expected here, and [0.9.0](ENERGY-0.9.0.md) rebuilt the reading screen. What this document says about speech, the player, saving and models still holds. Passages that 0.9.0 replaced are marked.
+
 Written for the next person or coding agent who works on Paper. It explains what changed in this update, why, what was measured, what must not be undone by accident, and what still needs an iPhone. Read it before touching the speech engine, the player, the reading place or the page follower.
 
 The goal was the lowest possible energy use with every existing feature kept. The main use is reading along with the screen on.
@@ -16,7 +18,7 @@ swift run ReaderSmoke .
 
 The app does not build or speak without the new models: `kokoro_frontend.mlmodelc` and `kokoro_backend.mlmodelc` are gone, and the setup script removes them. It must end with `Verified 6 models and 20 voices. Ready for offline speech.`
 
-This work was done on an Apple M1 Mac without Xcode. The app sources were compiled for macOS and, through Mac Catalyst, against the iOS frameworks. **The Xcode project has not been built and nothing has run on an iPhone yet.** The [iPhone checklist](#iphone-checklist) lists what to confirm.
+This work was done on an Apple M1 Mac without Xcode. The app sources were compiled for macOS and, through Mac Catalyst, against the iOS frameworks. On 2026-12-25 the unchanged 0.8.0 was built with Xcode for the simulator without errors. The [iPhone checklist](#iphone-checklist) lists what to confirm on a phone.
 
 ## What a listener notices
 
@@ -60,6 +62,8 @@ Opening the models costs about 12 J (14 J in 0.7.0) each time, 0.03 % of an iPho
 | CPU time for 107 s of speech | 20.7 s | 0.4–0.65 s | 8.7 s |
 
 ### The reading screen
+
+*Replaced in 0.9.0. The text used here was short. The cost grew with the length of the chapter: 300 paragraphs took about ten times as much.*
 
 The real reading screen in a Mac Catalyst window of iPhone size, 20 s of narration with the speech prepared beforehand, so this is the page, the highlight and the audio alone:
 
@@ -132,7 +136,7 @@ Only the weights are checksummed after compiling, because the program files diff
 ### 5. Player and audio
 
 - `NarrationAudio.pause()` also pauses `AVAudioEngine`. A paused node alone keeps the audio hardware rendering silence. `heardFrame` remembers the last audible frame, because the render clock disappears with the engine.
-- The 30 Hz polling timer became a one-shot timer for the end of the current sentence. The page never needed it: it samples the audio clock on its display link.
+- The 30 Hz polling timer became a one-shot timer for the end of the current sentence. The page never needed it: it sampled the audio clock on its display link, and since 0.9.0 it plans ahead.
 - `SpeechPlayer.position` publishes only when the paragraph or chapter changes, or while paused. During narration a new sentence in the same paragraph no longer rebuilds the reader. Use `place` for silent changes and `position` for visible ones.
 - `ReaderStore.listeningSeconds` is no longer `@Published`.
 - The audio session asks for 40 ms buffers instead of the default, which means fewer wake-ups.
@@ -150,7 +154,7 @@ Only the weights are checksummed after compiling, because the program files diff
 
 ### 8. Page and pictures
 
-- The default of `ReaderStore.readingRefreshRate` is `.standard`. The follower itself, `ReadingLinePace` and the 220 ms transition are unchanged.
+- The default of `ReaderStore.readingRefreshRate` is `.standard`. The follower itself was replaced in 0.9.0; `ReadingLinePace` and the 220 ms transition are unchanged.
 - Covers and illustrations are decoded once, at the size they are shown (`StoredPicture` in `LibraryView.swift`). Before, the original file was read and decoded whenever a view was evaluated.
 
 ### 9. Build
@@ -186,7 +190,7 @@ Each part can be turned off alone:
 
 - **`MLOptimizationHints` with fast prediction** saved another 7–8 % of Neural Engine energy, but the first preparation took one to three minutes on the M1, and iOS may drop that result at any time and make a listener wait again. Worth a try on a device.
 - **Packing several short sentences into one prediction** could save 15–20 % of synthesis energy, at the risk of audible changes to pauses and sentence melody.
-- **A frame rate that follows the reading speed** (30, 40 or 60 frames a second) was built, measured and removed. On the M1's 60 Hz display, 30 frames a second drew 82–99 mW of GPU power against 46–47 mW at 60, for the same movement of the page, and 20 frames a second saved nothing. A 120 Hz iPhone may behave differently, so measure there before trying it again.
+- **A frame rate that follows the reading speed** (30, 40 or 60 frames a second) was built, measured and removed. On the M1's 60 Hz display, 30 frames a second drew 82–99 mW of GPU power against 46–47 mW at 60, for the same movement of the page, and 20 frames a second saved nothing. A 120 Hz iPhone may behave differently, so measure there before trying it again. The page moves by a pixel only about 35 times a second at 1×.
 - **Kokoro's original sound.** Set `FoldedGenerator.middleBins` to 2 for the exact inverse transform. The voices become brighter. That is a matter of taste for the owner to decide by ear, and it needs a new cache version (see above). The presence boost in `KokoroEngine.applyFiltering` was added on top of the softer sound, so review the two together.
 - **Smaller weights.** Quantized versions of these models were not evaluated.
 
